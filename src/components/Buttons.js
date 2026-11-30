@@ -25,7 +25,7 @@ const VARIANTS = {
 export function PrimaryButton({ label, onPress, disabled, icon, variant = 'gold', size = 'lg', style, sublabel }) {
   const press = usePressScale(disabled);
   const v = VARIANTS[variant];
-  const height = size === 'lg' ? 58 : size === 'md' ? 50 : 42;
+  const height = size === 'lg' ? 58 : size === 'md' ? 50 : 48;
   return (
     <AnimatedPressable
       accessibilityRole="button"
@@ -38,9 +38,9 @@ export function PrimaryButton({ label, onPress, disabled, icon, variant = 'gold'
       style={[press.style, !disabled && shadow.glow(v.colors[1]), { opacity: disabled ? 0.42 : 1, borderRadius: radius.pill }, style]}
     >
       <LinearGradient colors={v.colors} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }}
-        style={[styles.primary, { height }]}>
+        style={[styles.primary, { height, paddingHorizontal: size === 'lg' ? 26 : 12 }]}>
         <View style={styles.sheen} />
-        <View style={styles.row}>
+        <View style={[styles.row, size !== 'lg' && { gap: 8 }]}>
           {icon}
           <View style={{ alignItems: 'center' }}>
             <Text style={[styles.primaryText, { color: v.text, fontSize: size === 'sm' ? 15 : 17 }]}>{label}</Text>
@@ -54,7 +54,7 @@ export function PrimaryButton({ label, onPress, disabled, icon, variant = 'gold'
 
 export function SecondaryButton({ label, onPress, disabled, icon, size = 'lg', style, tone = 'default' }) {
   const press = usePressScale(disabled);
-  const height = size === 'lg' ? 56 : size === 'md' ? 48 : 40;
+  const height = size === 'lg' ? 56 : 48;
   const toneColor = tone === 'danger' ? colors.danger : colors.text;
   return (
     <AnimatedPressable

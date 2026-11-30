@@ -26,7 +26,7 @@ export const colors = {
   text: '#F5F1E6',
   textSoft: '#C7CBE0',
   textMuted: '#8C93B3',
-  textDim: '#5E6588',
+  textDim: '#858DAE',
 
   // States
   danger: '#FF5D6E',

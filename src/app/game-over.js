@@ -80,7 +80,7 @@ export default function GameOver() {
       <Confetti count={youWon ? 80 : 40} />
       <SafeAreaView style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={styles.content}>
-          <Animated.Text entering={FadeIn.delay(100)} style={styles.kicker}>GAME OVER · {state.round} ROUNDS</Animated.Text>
+          <Animated.Text entering={FadeIn.delay(100)} style={styles.kicker}>GAME OVER · {state.round} {state.round === 1 ? 'ROUND' : 'ROUNDS'}</Animated.Text>
           <View style={styles.championWrap}>
             <Halo size={240} />
             <Animated.View entering={ZoomIn.delay(250).springify().damping(11)} style={{ alignItems: 'center' }}>
@@ -92,7 +92,7 @@ export default function GameOver() {
             {youWon ? 'You win!' : champion ? `${champion.name} wins` : 'Game over'}
           </Animated.Text>
           <Animated.Text entering={FadeInDown.delay(560).duration(600)} style={styles.subtitle}>
-            {youWon ? 'Last one standing. Beautifully played.' : 'Last player standing under 502'}
+            {youWon ? 'Last one standing. Beautifully played.' : 'Last player standing'}
           </Animated.Text>
 
           <View style={styles.board}>

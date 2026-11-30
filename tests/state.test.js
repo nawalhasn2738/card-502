@@ -8,6 +8,26 @@ const fresh = () => gameReducer(null, { type: 'START_GAME', players: [
   { name: 'Nawal' }, { name: 'Bot 1', isBot: true }, { name: 'Bot 2', isBot: true },
 ] });
 
+test('optional deal RNG also controls next-round shuffles without resetting cumulative scores', () => {
+  const { seeded, createGameHarness } = require('../src/testing/gameHarness');
+  const engine = require('../src/logic/engine');
+  const previous = fresh();
+  previous.phase = 'roundOver';
+  previous.players[1].score = 300;
+  previous.roundResult = { points: { p0: 100, p1: 5, p2: 5 } };
+  const expected = engine.nextRound(previous, seeded(57));
+  assert.deepEqual(gameReducer(previous, { type: 'NEXT_ROUND' }, seeded(57)), expected);
+  assert.equal(expected.players[1].score, 300);
+  assert.equal(expected.currentPlayer, 1);
+  const harness = createGameHarness();
+  const target = {};
+  harness.record(previous);
+  harness.attach(target, () => {});
+  target.__CARD502_TEST__.setSeed(57);
+  assert.deepEqual(gameReducer(previous, { type: 'NEXT_ROUND' }, harness.rngFor({ type: 'NEXT_ROUND' })), expected);
+  assert.equal(harness.rngFor({ type: 'DRAW' }), undefined);
+});
+
 function clock() {
   let callback;
   let cleared = false;
@@ -94,7 +114,7 @@ test('Restart and Next Round reject stale bot callbacks even before effect clean
   }
 });
 
-test('Restart fully resets mid-round and both end-screen actions start playable games', () => {
+test('Restart resets games and Next Round only advances roundOver', () => {
   for (const phase of ['playing', 'roundOver', 'gameOver']) {
     for (const type of phase === 'playing' ? ['RESTART'] : ['RESTART', 'NEXT_ROUND']) {
       const state = fresh();
@@ -108,6 +128,10 @@ test('Restart fully resets mid-round and both end-screen actions start playable 
       state.chosenRank = 'A';
       state.winnerId = phase === 'gameOver' ? 'p1' : null;
       const next = gameReducer(state, { type });
+      if (phase === 'gameOver' && type === 'NEXT_ROUND') {
+        assert.equal(next, state);
+        continue;
+      }
       assert.equal(next.phase, 'playing');
       assert.equal(next.pendingDraw, 0);
       assert.equal(next.chosenSuit, null);
@@ -525,4 +549,138 @@ test('integration: a bot callback after real round completion and NEXT_ROUND can
   assert.notEqual(store.state.lastEvent.type, 'INVALID');
   newCleanup();
   assert.equal(timers.active.size, 0);
+});
+
+
+test('setup rejects empty, whitespace, too-long names and invalid player counts', () => {
+  const { createGame } = require('../src/logic/engine');
+  for (const name of ['', '   ', '\t\n', '123456789012345']) {
+    const players = [{ name }, { name: 'Nova', isBot: true }];
+    const reason = name.trim() ? 'NAME_TOO_LONG' : 'NAME_REQUIRED';
+    assert.equal(createGame(players).lastEvent.reason, reason);
+    assert.equal(gameReducer(null, { type: 'START_GAME', players }), null);
+    const previous = fresh();
+    const rejected = gameReducer(previous, { type: 'START_GAME', players });
+    assert.equal(rejected.lastEvent.reason, reason);
+    assert.deepEqual(rejected.players, previous.players);
+  }
+  for (const count of [0, 1, 7]) {
+    assert.equal(createGame(Array.from({ length: count }, (_, i) => ({ name: 'P' + i }))).lastEvent.reason, 'INVALID_PLAYERS');
+  }
+});
+
+test('custom and maximum names are trimmed and survive next round and restart', () => {
+  for (const name of ['  My Name  ', '12345678901234', 'Nova']) {
+    let state = gameReducer(null, { type: 'START_GAME', players: [{ name }, { name: 'Blitz', isBot: true }, { name: 'Echo', isBot: true }] });
+    assert.equal(state.players[0].name, name.trim());
+    assert.equal(state.players[1].name, 'Blitz');
+    state.players[0].hand = [c('7', 'hearts')];
+    state = gameReducer(state, { type: 'PLAY_CARD', cardId: '7-hearts' });
+    assert.equal(state.phase, 'roundOver');
+    assert.equal(state.roundResult.winnerId, 'p0');
+    assert.equal(state.players[0].name, name.trim());
+    state = gameReducer(state, { type: 'NEXT_ROUND' });
+    assert.equal(state.round, 2);
+    assert.equal(state.roundResult, null);
+    assert.equal(state.players[0].name, name.trim());
+    state = gameReducer(state, { type: 'RESTART' });
+    assert.equal(state.round, 1);
+    assert.equal(state.players[0].name, name.trim());
+  }
+});
+
+
+test('duplicate queued START_GAME initializes the engine only once', () => {
+  const engine = require('../src/logic/engine');
+  const { createGuardedDispatch } = require('../src/state/guardedDispatch');
+  const original = engine.createGame;
+  let calls = 0;
+  engine.createGame = (...args) => { calls++; return original(...args); };
+  try {
+    const queue = [];
+    const dispatch = createGuardedDispatch((action) => queue.push(action), () => null);
+    const players = [{ name: 'Quick Deal' }, { name: 'Nova', isBot: true }];
+    dispatch({ type: 'START_GAME', players });
+    dispatch({ type: 'START_GAME', players });
+    dispatch({ type: 'START_GAME', players });
+    let state = gameReducer(null, queue.shift());
+    const initialized = state;
+    while (queue.length) state = gameReducer(state, queue.shift());
+    assert.equal(calls, 1);
+    assert.equal(state, initialized);
+    assert.equal(state.round, 1);
+    assert.equal(state.players.length, 2);
+    assert.equal(state.players[0].name, 'Quick Deal');
+    assert.deepEqual(state.players.map((p) => p.hand.length), [7, 7]);
+  } finally {
+    engine.createGame = original;
+  }
+});
+
+
+test('optional deal RNG reproduces the engine without changing default reducer behavior', () => {
+  const { seeded } = require('../src/testing/gameHarness');
+  const engine = require('../src/logic/engine');
+  const players = [{ name: 'QA Player' }, { name: 'Nova', isBot: true }];
+  const first = gameReducer(null, { type: 'START_GAME', players }, seeded(42));
+  assert.deepEqual(first, engine.createGame(players, seeded(42)));
+  const restarted = gameReducer(first, { type: 'RESTART' }, seeded(42));
+  assert.deepEqual(restarted, first);
+  assert.equal(gameReducer(null, { type: 'START_GAME', players }).phase, 'playing');
+});
+
+test('E2E observer returns detached snapshots and preserves stale-dispatch protection', () => {
+  const { createGameHarness } = require('../src/testing/gameHarness');
+  const harness = createGameHarness();
+  const target = {};
+  let state = fresh();
+  harness.record(state);
+  const detach = harness.attach(target, (action) => { state = gameReducer(state, action); harness.record(state); });
+  const api = target.__CARD502_TEST__;
+  const original = api.read();
+  const copy = api.read();
+  copy.state.players[0].name = 'Mutated outside reducer';
+  assert.equal(state.players[0].name, 'Nawal');
+  assert.equal(harness.rngFor({ type: 'START_GAME' }), undefined);
+  api.setSeed(12);
+  assert.equal(typeof harness.rngFor({ type: 'START_GAME' }), 'function');
+  assert.equal(harness.rngFor({ type: 'DRAW' }), undefined);
+  api.dispatch({ type: 'DRAW' }, original.version);
+  const drawn = state;
+  api.dispatch({ type: 'DRAW' }, original.version);
+  assert.equal(state, drawn);
+  assert.equal(api.history().length, 2);
+  detach();
+  assert.equal('__CARD502_TEST__' in target, false);
+});
+
+
+test('controlled browser fixtures conserve canonical cards and never become a production action', () => {
+  const { createGameHarness, validateFixture } = require('../src/testing/gameHarness');
+  const state = fresh();
+  const harness = createGameHarness();
+  const target = {};
+  let current = state;
+  harness.record(current);
+  harness.attach(target, (action) => {
+    current = harness.reduce(current, action, gameReducer);
+    harness.record(current);
+  });
+  const fixture = JSON.parse(JSON.stringify(state));
+  fixture.players[0].score = 490;
+  assert.equal(validateFixture(fixture), fixture);
+  target.__CARD502_TEST__.loadFixture(fixture);
+  assert.equal(current.players[0].score, 490);
+  fixture.players[0].score = 123;
+  assert.equal(current.players[0].score, 490, 'fixture inputs must be detached');
+  assert.equal(gameReducer(state, { type: '__E2E_FIXTURE__', fixture }), state);
+  const before = current;
+  const malformed = JSON.parse(JSON.stringify(state));
+  malformed.drawPile[0] = malformed.drawPile[1];
+  assert.throws(() => target.__CARD502_TEST__.loadFixture(malformed), /canonical cards/);
+  assert.equal(current, before);
+  const spoofed = JSON.parse(JSON.stringify(state));
+  spoofed.drawPile[0].rank = 'X';
+  assert.throws(() => validateFixture(spoofed), /canonical cards/);
+  assert.equal(harness.reduce(current, { type: '__E2E_FIXTURE__', fixture: state, expectedState: state }, gameReducer), current);
 });

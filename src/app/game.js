@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { Redirect, useFocusEffect, useRouter } from 'expo-router';
+import { Redirect, useFocusEffect, useIsFocused, usePreventRemove, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeIn, FadeInDown, ZoomIn } from 'react-native-reanimated';
 import Svg, { Defs, Ellipse, RadialGradient, Stop } from 'react-native-svg';
@@ -37,7 +37,7 @@ const EMPTY = new Set();
 export default function Game() {
   const router = useRouter();
   const { state, dispatch } = useGame();
-  useBotTurns(); // the single place bot turns are scheduled
+  const focused = useIsFocused();
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
 
@@ -49,13 +49,16 @@ export default function Game() {
 
   const [selectedId, setSelectedId] = useState(null);
   const [jackCard, setJackCard] = useState(null);
-  const [menu, setMenu] = useState(null); // null | 'menu' | 'restart'
+  const [menu, setMenu] = useState(null);
+  useBotTurns(focused && !menu);
+  const [leaving, setLeaving] = useState(false);
+  const disablePrevention = usePreventRemove(!!state && focused && !leaving && state.phase !== 'gameOver', () => setMenu('menu'));
+  useFocusEffect(useCallback(() => { setLeaving(false); }, []));
   const [shake, setShake] = useState(null);
   const [nudge, setNudge] = useState(null);
   const [flights, setFlights] = useState([]);
   const [flashes, setFlashes] = useState({});
   const [reshuffled, setReshuffled] = useState(0);
-  const [overlayFor, setOverlayFor] = useState(null);
   const [tableSize, setTableSize] = useState(null);
   const prevState = useRef(state);
 
@@ -91,6 +94,9 @@ export default function Game() {
     if (!state || !prev || prev === state) return;
     const ev = state.lastEvent;
     if (!ev || ev === prev.lastEvent) return;
+    // A successful play invalidates old feedback even when an 8 skips back
+    // to the same human. Turn changes also discard out-of-turn warnings.
+    if (state.currentPlayer !== prev.currentPlayer || ev.type === 'PLAY') setNudge(null);
     const humanId = human?.id;
     const reg = registry.current;
     const flash = (playerId, label, tone) => {
@@ -145,6 +151,13 @@ export default function Game() {
         break;
       }
       case 'ROUND_START':
+        // A fresh deal may keep the same player on turn and include the same
+        // card IDs. Reset transient UI explicitly, not only when myTurn changes.
+        setSelectedId(null);
+        setJackCard(null);
+        setNudge(null);
+        setShake(null);
+        setReshuffled(0);
         setFlights([]);
         setFlashes({});
         break;
@@ -159,13 +172,6 @@ export default function Game() {
       haptic.light();
     }
   }, [state, human, hIdx]);
-
-  // Let the final card land before the round-over overlay appears.
-  useEffect(() => {
-    if (!roundDone || overlayFor === state.roundResult) return undefined;
-    const t = setTimeout(() => setOverlayFor(state.roundResult), 650);
-    return () => clearTimeout(t);
-  }, [roundDone, state, overlayFor]);
 
   // Clear transient selection whenever it stops being valid.
   useEffect(() => { if (!myTurn) { setSelectedId(null); setJackCard(null); } }, [myTurn]);
@@ -210,9 +216,8 @@ export default function Game() {
   const onTapCard = useCallback((card) => {
     if (!myTurn) { reject(card, playing ? `Wait for ${current?.name ?? 'your turn'}…` : 'The round is over'); return; }
     if (!playableIds.has(card.id)) { reject(card, `${shortLabel(card)} doesn’t fit · ${turnHint(state, playable.length)}`); return; }
-    if (selectedId === card.id) playCard(card);
-    else { haptic.tap(); setSelectedId(card.id); }
-  }, [myTurn, playableIds, selectedId, playCard, reject, playing, current, state, playable.length]);
+    haptic.tap(); setSelectedId(card.id);
+  }, [myTurn, playableIds, reject, playing, current, state, playable.length]);
 
   const onSwipeCard = useCallback((card) => {
     if (myTurn && playableIds.has(card.id)) playCard(card);
@@ -229,12 +234,11 @@ export default function Game() {
   const draw = () => { if (send({ type: 'DRAW' })) setSelectedId(null); };
   const acceptSkip = () => { if (send({ type: 'PASS' })) haptic.tap(); };
   const restart = () => {
-    setMenu(null);
-    setOverlayFor(null);
-    send({ type: 'RESTART' });
+    if (send({ type: 'RESTART' })) setMenu(null);
   };
-  const leave = () => { setMenu(null); router.dismissTo('/'); };
-  const toResults = () => router.push('/results');
+  const leave = () => { setLeaving(true); disablePrevention(); setMenu(null); router.dismissTo('/'); };
+  const toResults = () => router.push(state.phase === 'gameOver' ? '/game-over' : '/results');
+  const nextRound = () => { setSelectedId(null); setJackCard(null); send({ type: 'NEXT_ROUND' }); };
 
   const removeFlight = useCallback((id) => setFlights((f) => f.filter((x) => x.id !== id)), []);
 
@@ -252,7 +256,8 @@ export default function Game() {
 
   const compactSeats = opponents.length >= 4;
   const small = height < 740;
-  const pileW = small ? 66 : 78;
+  const shortScreen = height < 650;
+  const pileW = shortScreen ? 52 : small ? 66 : 78;
   const mid = (opponents.length - 1) / 2;
   const target = current;
   const toast = describeEvent(ev, state, human.id);
@@ -283,7 +288,12 @@ export default function Game() {
       <View ref={rootRef} collapsable={false} onLayout={measureRoot} style={[styles.root, { paddingTop: insets.top + 4 }]}>
         {/* Top bar */}
         <View style={styles.topBar}>
-          <IconButton label="Game menu" onPress={() => setMenu('menu')}><Icon name="menu" /></IconButton>
+          <IconButton label="Game menu" size={shortScreen ? 48 : 56} onPress={() => setMenu('menu')}>
+            <View style={{ alignItems: 'center' }}>
+              <Icon name="menu" />
+              <Text style={{ color: colors.textSoft, fontFamily: fonts.medium, fontSize: 10 }}>Pause</Text>
+            </View>
+          </IconButton>
           <View style={styles.roundBlock}>
             <Text style={styles.roundLabel}>ROUND</Text>
             <Animated.Text key={state.round} entering={ZoomIn.springify()} style={styles.roundNumber}>{state.round}</Animated.Text>
@@ -295,7 +305,7 @@ export default function Game() {
         </View>
 
         {/* Opponents in an arc, in clockwise turn order after you */}
-        <View style={styles.seats}>
+        <View style={[styles.seats, shortScreen && { marginTop: 0 }]}>
           {opponents.map(({ player, index }, i) => {
             const off = mid === 0 ? 0 : (i - mid) / mid;
             return (
@@ -308,6 +318,7 @@ export default function Game() {
                 flash={flashes[player.id]}
                 registry={registry}
                 compact={compactSeats}
+                dense={shortScreen}
                 lift={opponents.length > 2 ? -(1 - off * off) * (compactSeats ? 10 : 16) : 0}
               />
             );
@@ -315,9 +326,9 @@ export default function Game() {
         </View>
 
         {/* Felt table with the piles */}
-        <View style={styles.table} onLayout={(e) => { const l = e.nativeEvent.layout; if (l.height > 60) setTableSize(l); }}>
+        <View style={[styles.table, shortScreen && { minHeight: 148, marginVertical: 2 }]} onLayout={(e) => { const l = e.nativeEvent.layout; if (l.height > 60) setTableSize(l); }}>
           {tableSize?.height > 60 && tableSize.width > 60 && <TableFelt width={tableSize.width} height={Math.min(tableSize.height - 4, tableSize.width * 0.95)} />}
-          <View style={styles.bannerRow}>
+          <View style={[styles.bannerRow, shortScreen && { height: 32, marginBottom: 2 }]}>
             {playing && <StatusBanner state={state} targetName={target?.name} targetIsYou={state.currentPlayer === hIdx} />}
           </View>
           <View style={styles.piles}>
@@ -329,7 +340,7 @@ export default function Game() {
             <DiscardPile pile={state.discardPile} width={pileW} arrival={arrival} registry={registry}
               chosenSuit={playing ? state.chosenSuit : null} />
           </View>
-          <View style={styles.toastRow}>
+          <View style={[styles.toastRow, shortScreen && { height: 26, marginTop: 2 }]}>
             <EventToast event={ev} info={toast} />
           </View>
         </View>
@@ -337,11 +348,11 @@ export default function Game() {
         {/* You */}
         <View style={[styles.me, { paddingBottom: Math.max(insets.bottom, 10) }]}>
           <Animated.Text key={hint} entering={FadeIn.duration(220)} numberOfLines={1}
-            style={[styles.hint, myTurn && { color: nudge ? colors.warning : colors.goldBright }]}>
+            style={[styles.hint, shortScreen && { marginBottom: 2 }, myTurn && { color: nudge ? colors.warning : colors.goldBright }]}>
             {hint}
           </Animated.Text>
 
-          <View style={[styles.meStrip, myTurn && styles.meStripActive]}>
+          <View style={[styles.meStrip, shortScreen && { paddingVertical: 3 }, myTurn && styles.meStripActive]}>
             <Avatar name={human.name} color={seatColor(hIdx)} size={36} active={myTurn} eliminated={human.eliminated} />
             <View style={{ flex: 1 }}>
               <View style={styles.meTop}>
@@ -386,6 +397,7 @@ export default function Game() {
                 <Hand
                   cards={hand}
                   width={width}
+                  dense={shortScreen}
                   playableIds={playableIds}
                   selectedId={selected}
                   myTurn={myTurn}
@@ -400,7 +412,7 @@ export default function Game() {
                 <PrimaryButton
                   size="md"
                   label={selectedCard ? `Play ${shortLabel(selectedCard)}` : 'Play'}
-                  sublabel={selectedCard ? undefined : myTurn ? (playable.length ? 'tap a glowing card' : undefined) : undefined}
+                  sublabel={selectedCard || shortScreen ? undefined : myTurn ? (playable.length ? 'tap a glowing card' : undefined) : undefined}
                   icon={<Icon name="arrowUp" size={18} color={colors.goldInk} strokeWidth={2.4} />}
                   disabled={!selectedCard}
                   onPress={() => selectedCard && playCard(selectedCard)}
@@ -413,7 +425,7 @@ export default function Game() {
 
         <FlightLayer flights={flights} origin={origin} onDone={removeFlight} />
 
-        {roundDone && overlayFor === state.roundResult && (
+        {roundDone && (
           <RoundEndOverlay
             winner={winner}
             winnerColor={seatColor(Math.max(0, winnerIdx))}
@@ -421,6 +433,10 @@ export default function Game() {
             reason={state.roundResult?.reason}
             finalCard={topCard(state)}
             gameOver={state.phase === 'gameOver'}
+            onPause={() => setMenu('menu')}
+            players={state.players}
+            onNextRound={nextRound}
+            error={state.lastEvent?.type === 'INVALID' ? 'Could not deal. Please try again.' : null}
             onContinue={toResults}
           />
         )}
@@ -430,9 +446,8 @@ export default function Game() {
         <Sheet visible={menu === 'menu'} onClose={() => setMenu(null)} title="Paused" subtitle={`Round ${state.round} · your game is kept if you leave`}>
           <View style={styles.menuList}>
             <PrimaryButton label="Resume" icon={<Icon name="play" size={18} color={colors.goldInk} />} onPress={() => setMenu(null)} />
-            <SecondaryButton label="How to play" icon={<Icon name="book" size={18} />} onPress={() => { setMenu(null); router.push('/rules'); }} />
             <SecondaryButton label="Restart game" icon={<Icon name="refresh" size={18} />} onPress={() => setMenu('restart')} />
-            <SecondaryButton label="Leave to home" icon={<Icon name="home" size={18} />} onPress={leave} />
+            <SecondaryButton label="Return to Home" icon={<Icon name="home" size={18} />} onPress={leave} />
           </View>
         </Sheet>
         <Sheet visible={menu === 'restart'} onClose={() => setMenu(null)} title="Restart the game?" subtitle="Scores reset and everyone is dealt back in.">
@@ -480,7 +495,7 @@ const styles = StyleSheet.create({
   leftChipNum: { fontFamily: fonts.bold, color: colors.text, fontSize: 15, lineHeight: 17 },
   leftChipText: { fontFamily: fonts.medium, color: colors.textMuted, fontSize: 8.5 },
   seats: { flexDirection: 'row', justifyContent: 'space-evenly', alignItems: 'flex-start', paddingHorizontal: 8, marginTop: 18 },
-  table: { flex: 1, alignItems: 'center', justifyContent: 'center', marginHorizontal: 10, marginVertical: 6, minHeight: 250 },
+  table: { flex: 1, alignItems: 'center', justifyContent: 'center', marginHorizontal: 10, marginVertical: 6, minHeight: 150 },
   bannerRow: { height: 40, justifyContent: 'center', marginBottom: 10 },
   piles: { flexDirection: 'row', alignItems: 'center', gap: 22 },
   direction: { alignItems: 'center', justifyContent: 'center', width: 26 },

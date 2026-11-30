@@ -31,7 +31,25 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "test:logic": "node --test tests/engine.test.js tests/bot.test.js tests/state.test.js"
+    "test:logic": "node --test tests/engine.test.js tests/bot.test.js tests/state.test.js",
+    "lint": "expo lint",
+    "typecheck": "tsc --noEmit",
+    "web:e2e": "expo start --offline --port 8105",
+    "test:e2e": "playwright test",
+    "test:e2e:smoke": "playwright test tests/e2e/setup/environment.spec.js --project=chromium",
+    "test:e2e:report": "playwright show-report tests/e2e/artifacts/html",
+    "test:e2e:install": "playwright install chromium",
+    "test:e2e:phase1": "playwright test tests/e2e/setup/phase1.spec.js --project=chromium",
+    "test:e2e:phase2": "playwright test tests/e2e/gameplay --project=chromium",
+    "test:e2e:phase3": "playwright test tests/e2e/special-cards --project=chromium",
+    "test:e2e:phase4": "playwright test tests/e2e/scoring --project=chromium",
+    "test:e2e:phase5": "playwright test tests/e2e/stability --project=chromium"
   },
-  "private": true
+  "private": true,
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "eslint": "^9.39.5",
+    "eslint-config-expo": "~58.0.4",
+    "typescript": "~6.0.3"
+  }
 }

@@ -170,7 +170,7 @@ export default function Results() {
             <PrimaryButton label="See the champion" icon={<Icon name="crown" size={20} color={colors.goldInk} />}
               onPress={() => router.replace('/game-over')} />
           ) : (
-            <PrimaryButton label={`Deal round ${state.round + 1}`} icon={<Icon name="shuffle" size={20} color={colors.goldInk} />}
+            <PrimaryButton label="Next Round" icon={<Icon name="shuffle" size={20} color={colors.goldInk} />}
               onPress={next} />
           )}
         </Animated.View>

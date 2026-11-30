@@ -104,7 +104,7 @@ Seeded RNGs make shuffles, including terminal-penalty reshuffles, replayable.
 
 | Function | Arguments and behavior |
 | --- | --- |
-| `createGame(playerConfigs, rng?)` | 2–6 `{ name: string, isBot? }` configurations. Assigns IDs, coerces bot flags, zeros scores and deals round 1. Invalid count/configurations return `INVALID_PLAYERS`, not an exception. |
+| `createGame(playerConfigs, rng?)` | 2–6 `{ name: string, isBot? }` configurations. Assigns IDs, coerces bot flags, zeros scores and deals round 1. Names are trimmed. Human names must contain 1-14 characters after trimming; blank names return `NAME_REQUIRED`, overlong names return `NAME_TOO_LONG`. Invalid count/configurations return `INVALID_PLAYERS`, not an exception. |
 | `startRound(prev, rng?)` | Low-level initialization: clones a game, increments round, shuffles/deals, resets pending state and chooses the starter. Does not validate phase; normal callers use `nextRound`. No active players returns `NO_ACTIVE_PLAYERS`. Missing players returns `INVALID_STATE`. |
 | `playCard(state, action = {}, rng?)` | `action` contains `cardId` and optional `chosenSuit`. Plays current player's card, applies effects and may finish/scoring the round. A Jack requires a valid suit. Legacy rank demands are rejected, not executed. Uses RNG if a final penalty requires reshuffling. |
 | `drawCard(state, rng?)` | Takes all owed cards, or one normal card, then ends turn. A pending skip forbids drawing. |
@@ -190,7 +190,7 @@ exports from `state/gameReducer.js`.
 | `PLAY_CARD` | `{ type, cardId, chosenSuit? }`; forwards these fields. A non-null legacy rank demand reports `JACK_NEEDS_SUIT`. |
 | `DRAW` | `{ type }`; calls drawCard, which ends the turn. |
 | `PASS` | `{ type }`; calls passTurn to accept a skip. |
-| `NEXT_ROUND` | `{ type }`; roundOver starts the next round; gameOver restarts a fresh game; playing is unchanged. |
+| `NEXT_ROUND` | `{ type }`; roundOver starts the next round; gameOver and playing are unchanged. Use RESTART explicitly for a fresh game. |
 | `RESTART` | `{ type }`; calls restartGame from any non-null game phase. |
 
 Unknown string action types are no-ops. Null, non-object, array, missing-type or
@@ -316,3 +316,42 @@ Unverified/reference limitations:
 
 Manual phone validation is still needed for rapid input, bot timers during
 Restart/Next Round/unmount, eliminated-human spectator flow and Jack suit buttons.
+
+
+### Browser QA instrumentation
+
+`gameReducer(state, action, rng?)` optionally forwards an RNG to START_GAME,
+RESTART and NEXT_ROUND; default callers retain Math.random. The existing engine rules are unchanged.
+Only development web builds with EXPO_PUBLIC_E2E=1 install the test observer
+`window.__CARD502_TEST__`. Playwright sets this flag for its server, not normal
+start/build scripts. It configures a deterministic deal seed, returns detached
+snapshots of committed states and accepts explicitly versioned dispatch probes.
+Normal UI interactions and bot scheduling still use the production action path.
+Production exports omit the observer even with the flag set.
+
+
+### Phase 3 reference audit (30 November 2026)
+
+Sources: https://502-game.vercel.app/, https://502-game.vercel.app/rules,
+and https://502-game.vercel.app/faq. The core effects agree with the contract:
+2 penalties accumulate; Ace penalties stay at five; 8s counter skips; Jacks
+choose suits; legal 7H ends the round. Pending penalties take precedence over
+wild cards. Terminal penalties are drawn before scoring.
+
+Unresolved, unchanged interpretations:
+- The opening rejection list omits 8 while requiring a neutral opener.
+- Rules say fewest previous-round points starts, then claim the winner always
+  starts; a 7H winner can hold more points. FAQ says fewest points. The existing
+  fewest-points implementation remains, including existing seat-order ties.
+- Unconditional round-winner protection conflicts with the all-cross-502
+  lowest-total fallback. Existing winner protection remains pending confirmation.
+- The terminal example explicitly names 2 and AS, not a final counter Ace.
+  Existing pending-penalty resolution on all empty-hand finishes is preserved.
+No rule change was inferred from these ambiguities.
+
+Controlled browser positions are now accepted only by the opt-in development-web
+harness wrapper. They must be playing states with an eligible current seat and
+all 52 canonical, nonduplicated card identities. The regular gameReducer ignores
+__E2E_FIXTURE__; production has no fixture-loading action or observer. Actions,
+penalty responses, bot scheduling, terminal scoring and navigation after fixture
+setup all use the actual application paths.

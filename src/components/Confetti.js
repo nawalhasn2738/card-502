@@ -46,7 +46,7 @@ export default function Confetti({ count = 46 }) {
     flip: 6 + Math.random() * 10,
   })), [count, width]);
   return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]}>
       {pieces.map((p) => <Piece key={p.id} spec={p} height={height} />)}
     </View>
   );

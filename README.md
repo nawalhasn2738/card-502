@@ -75,12 +75,11 @@ or a later round. Human elimination does not stop eligible bot turns.
 
 | Route | Screen |
 | --- | --- |
-| `src/app/index.js` | Home: animated hero, Play vs Bots, Continue game, How to play |
+| `src/app/index.js` | Home: animated hero, Play vs Bots, Continue game |
 | `src/app/setup.js` | Your name and 1–5 bots, with a live seat preview |
 | `src/app/game.js` | The table: opponents, piles, status banner, your hand and actions |
 | `src/app/results.js` | Round results: points added, leftover cards, totals toward 502, eliminations |
 | `src/app/game-over.js` | Champion, final standings, Play again / Players / Home |
-| `src/app/rules.js` | How to play and card values |
 | `src/app/debug.js` | Dev only: long-press the "502" title on Home |
 
 The UI reads state only through `useGame()` and sends actions through its guarded
@@ -88,7 +87,7 @@ dispatch; `useBotTurns()` is called once, by the game screen. Reusable pieces li
 `src/components/` (cards, buttons, avatars, sheets) and `src/components/game/`
 (table parts); display-only helpers and design tokens live in `src/ui/`.
 
-Playing a card: tap a glowing card to select it, then tap it again, press **Play**, or
+Playing a card: tap a glowing card to select it, then press **Play**, or
 swipe it up. Jacks open a suit picker. Draw, Take N (penalty) and Accept skip appear
 as the situation requires. Android back opens the pause menu.
 
@@ -132,9 +131,19 @@ npx expo lint
 npx tsc --noEmit
 ```
 
-ESLint configuration/tooling and TypeScript checking are not currently configured
-as a working local check setup. Previous attempts were blocked by unavailable
-package downloads; a passing logic suite is not a substitute for those checks.
+Expo-compatible ESLint and TypeScript development tools are configured locally.
+TypeScript parses this JavaScript project; full screen type checking is not enabled.
+Compiler migration diagnostics remain visible as warnings to preserve the current
+Reanimated architecture. A passing logic suite does not verify native UI behavior.
+
+Browser QA covers setup, gameplay, special cards, scoring and mobile UI. Run `npm run test:e2e` for the
+complete Chromium suite, or `npm run test:e2e:phase2` for gameplay only. Run `npm run test:e2e:phase3`
+for the special-card audit and regressions, or `npm run test:e2e:phase4` for scoring,
+elimination, round progression and game completion.
+Use `npm run test:e2e:phase5` for responsive layouts, touch/keyboard interaction,
+dialog accessibility and navigation checks at phone, tablet and desktop sizes. Reports,
+seeded test-build details, reproduced bugs, and remaining platform limitations
+are documented in [tests/e2e/README.md](tests/e2e/README.md).
 
 ## Code map
 
@@ -165,3 +174,21 @@ package downloads; a passing logic suite is not a substitute for those checks.
 
 See the [contract](docs/CONTRACT.md) for the exact interpretation and scope of
 each safeguard before changing rules or integrating a new screen.
+
+
+Setup requires a trimmed human name of 1-14 characters. Both UI and engine validate it.
+Round completion displays the winner, totals and remaining cards with Next Round;
+only Restart/Play again resets a finished game. Pause stops bots; Home preserves the
+in-memory game for Continue. Reloading/closing the app loses that game.
+The assignment excludes in-app help: the rules route and all three links were removed.
+Engine rules and docs/CONTRACT.md remain. Direct /debug access redirects home in production.
+
+
+Verification commands: `npm run lint`, `npm run typecheck`, and `npm run test:logic`.
+In restricted environments that block Node test worker processes, use
+`node --test --test-isolation=none tests/engine.test.js tests/bot.test.js tests/state.test.js`.
+This JavaScript project uses TypeScript for source parsing (`allowJs`); it does not
+provide full static typing for existing screens (`checkJs` is disabled).
+
+Expo lint reports existing React Compiler migration patterns as warnings (refs,
+effect updates, shared values, confetti randomness); regular hook lint rules stay enabled.

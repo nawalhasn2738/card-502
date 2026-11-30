@@ -46,7 +46,6 @@ export default function RootLayout() {
             <Stack.Screen name="game" options={{ gestureEnabled: false }} />
             <Stack.Screen name="results" options={{ gestureEnabled: false, animation: 'slide_from_bottom' }} />
             <Stack.Screen name="game-over" options={{ gestureEnabled: false }} />
-            <Stack.Screen name="rules" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
             <Stack.Screen name="debug" options={{ animation: 'slide_from_right', contentStyle: { backgroundColor: '#fff' } }} />
           </Stack>
         </GameProvider>

@@ -39,3 +39,14 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Local verification output
+dist-android/
+test-results.txt
+lint-results.json
+lint-output.txt
+
+# Playwright generated reports, screenshots and traces
+/tests/e2e/artifacts/
+
+/dist-e2e-production/

@@ -6,6 +6,7 @@ const { RULES, SUITS } = require('./constants');
 const { createDeck, shuffle } = require('./deck');
 const { handPoints } = require('./scoring');
 const R = require('./rules');
+const { validatePlayers } = require('./setup');
 
 const clone = (s) => JSON.parse(JSON.stringify(s));
 const invalid = (state, reason) => ({ ...state, lastEvent: { type: 'INVALID', reason } });
@@ -93,16 +94,11 @@ function startRound(prev, rng = Math.random) {
 
 // playerConfigs: [{ name: 'Nawal' }, { name: 'Bot 1', isBot: true }, ...]
 function createGame(playerConfigs, rng = Math.random) {
-  if (!Array.isArray(playerConfigs) || playerConfigs.some((p) => !p || typeof p.name !== 'string')) {
-    return invalid(null, 'INVALID_PLAYERS');
-  }
-  const n = playerConfigs.length;
-  if (n < RULES.minPlayers || n > RULES.maxPlayers) {
-    return invalid(null, 'INVALID_PLAYERS');
-  }
+  const error = validatePlayers(playerConfigs);
+  if (error) return invalid(null, error);
   const base = {
     players: playerConfigs.map((c, i) => ({
-      id: 'p' + i, name: c.name, isBot: !!c.isBot, hand: [], score: 0, eliminated: false,
+      id: 'p' + i, name: c.name.trim(), isBot: !!c.isBot, hand: [], score: 0, eliminated: false,
     })),
     drawPile: [], discardPile: [],
     currentPlayer: 0, roundStarter: -1, round: 0,

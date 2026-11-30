@@ -33,11 +33,11 @@ const FLASH_TONES = {
   neutral: { bg: colors.navyRaised, fg: colors.text },
 };
 
-function OpponentSeat({ player, color, active, thinking, flash, registry, compact, lift = 0 }) {
+function OpponentSeat({ player, color, active, thinking, flash, registry, compact, dense, lift = 0 }) {
   const count = player.hand.length;
   const fanCount = Math.min(count, compact ? 4 : 5);
   const miniW = compact ? 16 : 19;
-  const avatar = compact ? 40 : 48;
+  const avatar = dense ? 32 : compact ? 40 : 48;
   const out = player.eliminated;
 
   return (
@@ -53,9 +53,9 @@ function OpponentSeat({ player, color, active, thinking, flash, registry, compac
         </Animated.View>
       )}
 
-      <Text numberOfLines={1} style={[styles.name, active && { color }]}>{player.name}</Text>
+      <Text numberOfLines={1} style={[styles.name, dense && { marginTop: 3 }, active && { color }]}>{player.name}</Text>
 
-      <View style={styles.handRow}>
+      <View style={[styles.handRow, dense && { height: 24, marginTop: 2 }]}>
         {out ? (
           <View style={styles.outTag}><Text style={styles.outText}>OUT</Text></View>
         ) : (
@@ -72,12 +72,12 @@ function OpponentSeat({ player, color, active, thinking, flash, registry, compac
         )}
       </View>
 
-      <View style={[styles.scoreRow, { width: compact ? 58 : 70 }]}>
+      <View style={[styles.scoreRow, { width: compact ? 58 : 70 }, dense && { marginTop: 2 }]}>
         <ScoreBar score={player.score} height={4} />
         <Text style={styles.score}>{player.score}</Text>
       </View>
 
-      <View style={styles.statusSlot}>
+      <View style={[styles.statusSlot, dense && { height: 8, marginTop: 0 }]}>
         {thinking && (
           <Animated.View entering={FadeIn} exiting={FadeOut}><ThinkingDots color={color} /></Animated.View>
         )}

@@ -1,5 +1,5 @@
-import { memo, useEffect, useRef } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { memo, useEffect, useRef, useState } from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
 import Animated, {
   Easing, useAnimatedStyle, useSharedValue, withDelay, withSequence, withSpring, withTiming,
 } from 'react-native-reanimated';
@@ -41,6 +41,8 @@ const HandCard = memo(function HandCard({
   const shake = useSharedValue(0);
   const tapRef = useRef(onTap); tapRef.current = onTap;
   const swipeRef = useRef(onSwipe); swipeRef.current = onSwipe;
+  const [focused, setFocused] = useState(false);
+  const activate = () => { if (interactive) tapRef.current?.(card); };
 
   useEffect(() => {
     lift.value = withSpring(selected ? -28 : playable ? -10 : 0, { damping: 15, stiffness: 230 });
@@ -89,11 +91,28 @@ const HandCard = memo(function HandCard({
           accessible
           accessibilityRole="button"
           accessibilityLabel={`${longLabel(card)}${playable ? ', playable' : ''}${selected ? ', selected' : ''}`}
+          accessibilityState={Platform.OS === 'web' ? { disabled: !interactive } : { selected, disabled: !interactive }}
+          accessibilityActions={interactive ? [{ name: 'activate', label: 'Select card' }] : []}
+          onAccessibilityAction={(event) => { if (event.nativeEvent.actionName === 'activate') activate(); }}
+          {...(Platform.OS === 'web' ? {
+            tabIndex: interactive ? 0 : -1,
+            'aria-pressed': selected,
+            'aria-disabled': !interactive,
+            onFocus: () => setFocused(true),
+            onBlur: () => setFocused(false),
+            onKeyDown: (event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                if (!event.repeat) activate();
+              }
+            },
+          } : null)}
         >
           <PlayingCard card={card} width={width} />
           {dim && <View pointerEvents="none" style={[styles.dim, { borderRadius: radius }]} />}
           {playable && !selected && <View pointerEvents="none" style={[styles.playable, { borderRadius: radius }]} />}
           {selected && <View pointerEvents="none" style={[styles.selected, { borderRadius: radius + 2 }]} />}
+          {focused && <View pointerEvents="none" style={[styles.focused, { borderRadius: radius + 4 }]} />}
         </Animated.View>
       </GestureDetector>
     </Animated.View>
@@ -101,9 +120,9 @@ const HandCard = memo(function HandCard({
 });
 
 // Fanned hand. Overlap tightens as the hand grows; very large hands scroll.
-function Hand({ cards, width: viewport, playableIds, selectedId, myTurn, onTap, onSwipe, shake, interactive }) {
+function Hand({ cards, width: viewport, dense, playableIds, selectedId, myTurn, onTap, onSwipe, shake, interactive }) {
   const n = cards.length;
-  const cardW = Math.round(Math.max(62, Math.min(84, viewport * 0.2)));
+  const cardW = dense ? 58 : Math.round(Math.max(62, Math.min(84, viewport * 0.2)));
   const cardH = cardW * CARD_RATIO;
   const usable = viewport - 28;
   const ideal = cardW * 0.7;
@@ -172,5 +191,9 @@ const styles = StyleSheet.create({
   selected: {
     position: 'absolute', left: -3, top: -3, right: -3, bottom: -3,
     borderWidth: 3, borderColor: colors.goldBright,
+  },
+  focused: {
+    position: 'absolute', left: -5, top: -5, right: -5, bottom: -5,
+    borderWidth: 2, borderStyle: 'dashed', borderColor: colors.info,
   },
 });

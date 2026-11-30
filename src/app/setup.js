@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, {
@@ -8,9 +8,11 @@ import Animated, {
 import Svg, { Defs, Ellipse, RadialGradient, Stop } from 'react-native-svg';
 import Backdrop from '../components/Backdrop';
 import Avatar from '../components/Avatar';
+import Sheet from '../components/Sheet';
 import Icon from '../components/Icon';
-import { IconButton, PrimaryButton } from '../components/Buttons';
+import { IconButton, PrimaryButton, SecondaryButton } from '../components/Buttons';
 import { RULES } from '../logic/constants';
+import { NAME_LIMIT } from '../logic/setup';
 import { useGame } from '../state/GameContext';
 import { BOT_NAMES, seatColor } from '../ui/players';
 import { haptic } from '../ui/haptics';
@@ -18,7 +20,7 @@ import { colors, fonts, radius } from '../ui/theme';
 
 const MAX_BOTS = RULES.maxPlayers - 1;
 const MIN_BOTS = RULES.minPlayers - 1;
-const NAME_LIMIT = 14;
+
 
 function botNamesFor(count, humanName) {
   const taken = humanName.trim().toLowerCase();
@@ -62,6 +64,9 @@ export default function Setup() {
   const [name, setName] = useState('');
   const [bots, setBots] = useState(2);
   const [error, setError] = useState(null);
+  const [nameError, setNameError] = useState(null);
+  const [nameFocused, setNameFocused] = useState(false);
+  const [confirmReplace, setConfirmReplace] = useState(false);
   const startedFrom = useRef(undefined);
   const latest = useRef(state);
   latest.current = state;
@@ -84,11 +89,15 @@ export default function Setup() {
     }
   }, [state, router]);
 
-  function start() {
+  function start(confirmed = false) {
+    if (!name.trim()) { setNameError('Please enter your name.'); return; }
+    if (!confirmed && state && state.phase !== 'gameOver') { Keyboard.dismiss(); setConfirmReplace(true); return; }
+    setConfirmReplace(false);
+    setNameError(null);
     Keyboard.dismiss();
     setError(null);
     haptic.medium();
-    const players = [{ name: playerName, isBot: false }, ...botNames.map((n) => ({ name: n, isBot: true }))];
+    const players = [{ name: name.trim(), isBot: false }, ...botNames.map((n) => ({ name: n, isBot: true }))];
     startedFrom.current = state;
     dispatch({ type: 'START_GAME', players });
     // A rejected start before any game exists leaves state untouched (null),
@@ -109,6 +118,7 @@ export default function Setup() {
   return (
     <Backdrop>
       <SafeAreaView style={{ flex: 1 }}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'web' ? undefined : 'padding'} style={{ flex: 1 }}>
         <View style={styles.header}>
           <IconButton label="Back" onPress={() => router.back()}><Icon name="back" /></IconButton>
           <Text style={styles.headerTitle}>New game</Text>
@@ -118,11 +128,14 @@ export default function Setup() {
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <Animated.View entering={FadeInDown.duration(450)}>
             <Text style={styles.label}>YOUR NAME</Text>
-            <View style={styles.inputWrap}>
+            <View style={[styles.inputWrap, nameFocused && { borderColor: colors.gold }, nameError && { borderColor: colors.danger }]}>
               <Icon name="user" size={20} color={colors.textMuted} />
               <TextInput
                 value={name}
-                onChangeText={(t) => setName(t.slice(0, NAME_LIMIT))}
+                accessibilityLabel="Your name"
+                onFocus={() => setNameFocused(true)}
+                onBlur={() => setNameFocused(false)}
+                onChangeText={(t) => { setName(t.slice(0, NAME_LIMIT)); setNameError(null); }}
                 placeholder="Enter your name"
                 placeholderTextColor={colors.textDim}
                 style={styles.input}
@@ -134,6 +147,7 @@ export default function Setup() {
               />
               <Text style={styles.counter}>{name.length}/{NAME_LIMIT}</Text>
             </View>
+            {nameError && <Text accessibilityRole="alert" style={[styles.error, { textAlign: 'left', marginTop: 8 }]}>{nameError}</Text>}
           </Animated.View>
 
           <Animated.View entering={FadeInDown.delay(90).duration(450)} style={{ marginTop: 26 }}>
@@ -188,17 +202,19 @@ export default function Setup() {
               </View>
             ))}
           </Animated.View>
-
-          <Pressable onPress={() => router.push('/rules')} style={styles.rulesLink} accessibilityRole="link">
-            <Icon name="book" size={16} color={colors.gold} />
-            <Text style={styles.rulesLinkText}>Quick rules & card values</Text>
-          </Pressable>
         </ScrollView>
 
         <View style={styles.footer}>
           {error && <Text style={styles.error}>{error}</Text>}
-          <PrimaryButton label="Deal the cards" icon={<Icon name="shuffle" size={20} color={colors.goldInk} />} onPress={start} />
+          <PrimaryButton label="Deal the cards" icon={<Icon name="shuffle" size={20} color={colors.goldInk} />} onPress={() => start()} />
         </View>
+        </KeyboardAvoidingView>
+        <Sheet visible={confirmReplace} onClose={() => setConfirmReplace(false)} title="Replace the current game?" subtitle="Starting a new game discards the current hands and scores.">
+          <View style={{ gap: 10, marginTop: 14 }}>
+            <PrimaryButton label="Start new game" onPress={() => start(true)} />
+            <SecondaryButton label="Cancel" onPress={() => setConfirmReplace(false)} />
+          </View>
+        </Sheet>
       </SafeAreaView>
     </Backdrop>
   );
@@ -214,7 +230,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg, backgroundColor: 'rgba(255,255,255,0.05)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)',
   },
   input: {
-    flex: 1, fontFamily: fonts.medium, fontSize: 17, color: colors.text, paddingVertical: 0,
+    flex: 1, minWidth: 0, height: '100%', fontFamily: fonts.medium, fontSize: 17, color: colors.text, paddingVertical: 0,
     ...(Platform.OS === 'web' ? { outlineStyle: 'none' } : null),
   },
   counter: { fontFamily: fonts.regular, color: colors.textDim, fontSize: 12 },
@@ -238,8 +254,6 @@ const styles = StyleSheet.create({
   },
   factBig: { fontFamily: fonts.display, color: colors.text, fontSize: 20 },
   factSmall: { fontFamily: fonts.regular, color: colors.textMuted, fontSize: 11, textAlign: 'center', marginTop: 2 },
-  rulesLink: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 18 },
-  rulesLinkText: { fontFamily: fonts.semibold, color: colors.gold, fontSize: 14 },
   footer: { paddingHorizontal: 24, paddingBottom: 12, paddingTop: 8 },
   error: { fontFamily: fonts.medium, color: colors.danger, fontSize: 13, textAlign: 'center', marginBottom: 10 },
 });

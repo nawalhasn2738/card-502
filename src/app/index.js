@@ -28,14 +28,19 @@ function HeroCard({ card, index, total, width }) {
   useEffect(() => {
     spread.value = withDelay(250 + index * 70, withSpring(1, { damping: 13, stiffness: 120 }));
   }, [index, spread]);
-  const style = useAnimatedStyle(() => ({
+  const style = useAnimatedStyle(() => {
+    // The spring can overshoot far beyond one on web. Keep the decorative
+    // fan inside its final bounds instead of creating page-wide scrolling.
+    const progress = Math.max(0, Math.min(1, spread.value));
+    return ({
     transform: [
-      { translateX: offset * width * 0.6 * spread.value },
-      { translateY: offset * offset * 7 * spread.value + (1 - spread.value) * 40 },
-      { rotate: `${offset * 10 * spread.value}deg` },
+      { translateX: offset * width * 0.6 * progress },
+      { translateY: offset * offset * 7 * progress + (1 - progress) * 40 },
+      { rotate: `${offset * 10 * progress}deg` },
     ],
     opacity: Math.min(1, spread.value * 1.6),
-  }));
+    });
+  });
   return (
     <Animated.View style={[styles.heroCard, { zIndex: index }, style]}>
       <PlayingCard card={card} width={width} />
@@ -91,7 +96,7 @@ export default function Home() {
           {canContinue && (
             <PrimaryButton
               label="Continue game"
-              sublabel={`Round ${state.round} in progress`}
+              sublabel={`Round ${state.round} ${state.phase === 'roundOver' ? 'complete' : 'in progress'}`}
               icon={<Icon name="play" size={18} color={colors.goldInk} />}
               onPress={() => router.push('/game')}
             />
@@ -105,7 +110,6 @@ export default function Home() {
               onPress={() => router.push('/setup')}
             />
           )}
-          <SecondaryButton label="How to play" icon={<Icon name="book" size={18} />} onPress={() => router.push('/rules')} />
           <Text style={styles.footer}>2–6 players · one 52-card deck · 7 cards each</Text>
         </Animated.View>
       </SafeAreaView>
