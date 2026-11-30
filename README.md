@@ -10,10 +10,19 @@ and Firebase JavaScript SDK 13.4.0.
 
 ## Run locally
 
+Use a supported Node.js release (`^22.13.0`, `^24.3.0`, or `>=26.0.0` as
+required by the installed React Native tooling). Verification uses Node 24.14.0
+and npm 11.9.0. Clone this repository and run from its root:
+
 ```sh
-npm ci
+npm ci --legacy-peer-deps=false
 npm start
 ```
+
+The explicit flag overrides machines configured to ignore peer dependencies.
+`@react-native/metro-config` is pinned to `0.88.1` as a development dependency
+to satisfy Worklets' required peer; its six missing tooling/lock entries are
+included. No custom Metro or Babel configuration is needed.
 
 Follow the Expo terminal instructions to open the app in Expo Go. The project
 also provides `npm run android`, `npm run ios`, and `npm run web` commands;
@@ -37,8 +46,9 @@ Physical-phone startup and live Firebase connectivity still require verification
 - Jacks are wild and require an explicit suit choice, never a rank demand.
 - Pending penalties take priority: only the corresponding two, Ace, or eight
   can respond. Jacks and 7 of Hearts cannot bypass a pending penalty.
-- A legal 7 of Hearts ends the round immediately. Its player's remaining cards
-  still score, and the round winner is protected from elimination for that round.
+- The 7 of Hearts is wild on a normal turn and ends the round immediately.
+  Its player's remaining cards still score, and the round winner is protected
+  from elimination for that round.
 - Emptying a hand also ends the round. Final-card draw penalties are resolved
   before scoring, including accumulated twos; there is no final counter turn.
 - Scores accumulate. Non-winning players at 502 or above are eliminated;
@@ -99,6 +109,13 @@ The table disables scheduling while paused or unfocused. Human elimination does
 not stop eligible bot turns. Snapshot checks reject obsolete callbacks after
 Restart or Next Round.
 
+Bots choose legal moves deterministically: they counter pending penalties,
+prefer attack/skip cards when the next player holds at most three cards, and
+otherwise shed the highest-point playable card. A Jack calls the most common
+remaining suit, preferring the table suit on ties. Bots use 7 of Hearts only
+when no other card is playable and their remaining hand scores at most 20;
+otherwise they draw or accept a skip. No network or AI service is involved.
+
 Active-seat traversal skips malformed and eliminated seats. These safeguards do
 not validate arbitrary corrupted saved games. Game rules and scoring live in
 `src/logic/`; screen helpers derive presentation rather than owning gameplay.
@@ -115,13 +132,35 @@ and `appId`. Do not substitute a service-account private key.
 
 **The current template has empty values. Live Firestore saving and retrieval
 have not been demonstrated.** Reload after supplying the actual values.
-Configuration is stored in source, not environment variables; once real Web
-configuration is committed, fresh clones need no separate env file.
+Configuration is read from this file, not environment variables. The submitted
+template intentionally remains empty, so each fresh clone needs the actual Web
+configuration locally to enable optional history. Never paste service-account
+credentials into the app, documentation, or repository.
 
 The intended project is `502-card-game`, using the `(default)` Firestore database
 in `asia-south1`; confirm these in Firebase Console. The client uses
 `getFirestore(app)` and does not set the database region. Configuration and local
 initialization alone do not prove network access or read/write permission.
+
+In Firebase Console:
+
+1. Select the intended project, open Project settings, and register/select a Web
+   app. Copy its six Web SDK fields into the local configuration template.
+2. Open Build → Firestore Database. Confirm a `(default)` database exists, or
+   create it with the intended location. This client does not use Realtime
+   Database or a named Firestore database. Do not replace an existing database.
+3. Review the deployed rules with the project owner. The current unauthenticated
+   client needs reads of `games` and creates of completed-game documents. Do not
+   assume production-mode defaults allow this, or broaden all database access.
+   No rules are deployed by this repository; any rules decision is manual.
+4. Reload the app, finish a game, and inspect the automatically created `games`
+   collection. Documents should contain the record fields below and a server
+   `finishedAt` timestamp. There is no need to seed a fake result.
+
+Do not enable unrestricted test-mode access as a production security solution.
+With public reads/creates, any unauthenticated client can read or submit records;
+field validation alone cannot prove an honest result. Stronger trust guarantees
+would require additional authentication/server validation outside this project.
 
 ### Save and fetch flow
 
@@ -170,6 +209,26 @@ winners; this is not a tamper-proof leaderboard.
 
 The optional Firebase bonus remains pending until these live checks pass.
 
+For the rest of the physical-phone acceptance test:
+
+1. Verify launch, Home → setup → table, results → Next Round, Game Over → Play
+   again/Players/Home, and Home → History. Expect the intended screen each time.
+2. Reject blank/whitespace names; trim a valid name and test 1–5 bots. Expect
+   seven cards per active player, correct names/seats, and working Continue.
+3. Complete multiple rounds and a full game. Check suit/rank matches, turn-ending
+   draws, stacking twos, fixed-five Ace passing, eight counters/acceptance, Jack
+   suit selection, and immediate 7 of Hearts completion against the rules above.
+4. Compare leftover-card points, final-card penalties, cumulative totals,
+   elimination/protected winners and next-round starters. Expect the displayed
+   results to match; eliminated seats must stop receiving turns.
+5. Pause during a bot turn and wait. Expect no move until Resume, then exactly
+   one eligible move. Check Home/Continue, rapid taps and restart for stale moves.
+6. On the actual phone, check swipe-to-play versus horizontal hand scrolling,
+   long hands, keyboard, safe areas, large text, haptics, sheets,
+   Android Back/iOS gestures and animation smoothness. Expect usable controls
+   without clipping or duplicate actions. Reload loss of an active game is
+   expected because game state is in memory.
+
 ## Tests and verification
 
 ```sh
@@ -203,16 +262,15 @@ Earlier in-memory behavior checks are supplementary, not extra tests in this sui
 Phone testing is still required.
 
 Typecheck parses this JavaScript project with `allowJs: true`, `checkJs: false`;
-it is not comprehensive static typing. Relevant packages match the installed
-Expo SDK 58 bundled-version requirements.
+it is not comprehensive static typing. SDK 58 recommends newer Expo, Router
+and splash-screen releases; these recommendations are reported separately from
+dependency-tree correctness. No Expo upgrade is made solely to remove them.
 
-The read-only audit on 1 December 2026 passed 83 tests and typecheck.
-Repository-wide `eslint .` reported **1 error and 43 warnings**. The error is a
-React-hook lint false positive on Playwright's fixture callback named `use` in
-`tests/e2e/fixtures/test.js`. Warnings include 42 pre-bonus warnings and one
-autosave effect-state warning. These remain unresolved; repository-wide lint
-must not be described as clean. Compiler migration diagnostics are intentionally
-warnings in the existing ESLint configuration.
+The earlier read-only audit on 1 December 2026 passed 83 tests and typecheck.
+It found 43 application lint warnings and a React-hook lint false positive on
+Playwright's callback named `use`. The callback is now named `provideDiagnostics`,
+preserving the fixture lifecycle without disabling a lint rule. Compiler
+migration warnings remain visible in the existing ESLint configuration.
 
 Browser scripts cover setup, gameplay, special cards, scoring, navigation and
 responsive interactions:
@@ -224,11 +282,54 @@ npm run test:e2e:phase2
 npm run test:e2e:phase3
 npm run test:e2e:phase4
 npm run test:e2e:phase5
+npx playwright test phase5-interactions.spec.js --grep="pause.*cancels" --repeat-each=5
+npx eslint tests playwright.config.js
+npx expo install --check
+npx expo export --platform all --output-dir dist/submission --max-workers 2
 ```
 
-See [tests/e2e/README.md](tests/e2e/README.md). Its earlier 116-test browser result
-was not rerun for Firebase changes. Generated reports/screenshots are ignored
-and are not included in a fresh clone. Browser tests are not native phone tests.
+Install the configured browser once with `npm run test:e2e:install`. The tests
+start their own Expo server on port 8105; keep that port free. The opt-in web
+harness is excluded from production. See [tests/e2e/README.md](tests/e2e/README.md)
+for the original audits. Generated reports/screenshots are ignored and are not
+included in a fresh clone. Browser tests are not native phone tests, and an Expo
+JavaScript/Hermes export is not an Android APK or iOS IPA build.
+
+### Final verification — 1 December 2026
+
+| Check | Result |
+| --- | --- |
+| `npm ci --legacy-peer-deps=false --no-audit --no-fund` | Passed; 879 packages installed from the lockfile |
+| `npm ls --all --json` and manifest/lock comparison | Passed; no dependency-tree problems, matching root declarations |
+| `npm run test:logic` | 83 passed, 0 failed, 0 skipped/cancelled; includes 500 seeded bot games |
+| Full `npm run test:e2e` Chromium suite | 116 passed, 0 failed, 0 skipped, 0 flaky; retries disabled; 20.6 minutes |
+| Focused pause/Resume test, `--repeat-each=5` | 5 passed, 0 failed, 0 skipped, 0 flaky; also passed in the full suite |
+| `npm run typecheck` | Passed, within the JavaScript scope described above |
+| `npm run lint -- --no-cache` | 0 errors, 43 existing warnings |
+| `npx --no-install eslint tests playwright.config.js` | 0 errors, 0 warnings across 19 files |
+| `npx --no-install expo install --check` | Exit 1: three version recommendations below; no upgrade applied |
+| `npx --no-install expo export --platform all --output-dir dist/final-submission-20261201 --max-workers 2` | Passed for web, Android and iOS; exports only |
+| Local production-web smoke check | Home/setup/game, Home → History, missing-config error/Retry and `/debug` redirect passed; test observer absent; no page/console errors or failed requests |
+
+Expo currently recommends `expo ~58.1.0` (installed `58.0.26`),
+`expo-router ~58.0.33` (installed `58.0.32`), and
+`expo-splash-screen ~58.0.15` (installed `58.0.14`). The 19 applicable bundled
+native-module requirements in the installed SDK match. No unrelated package
+versions were changed to eliminate the recommendations.
+
+Compared with the preceding audit, normal-peer clean installation and dependency
+tree validation now pass, the browser result improved from 115 passed / 1 failed
+to 116 passed / 0 failed, and the test-tooling lint error is resolved. The pause
+test waits for a visible, enabled, actionable Resume control and activates its
+locator under the frozen clock, preserving every gameplay assertion.
+
+Remaining diagnostics include the existing results-row Reanimated opacity/layout
+animation warning, npm's deprecation notice for the installed ESLint 9.39.5, an
+Expo CLI lint-config advisory, and Playwright's slow-file notices. These did not
+fail the checks above. Reports, screenshots and exports remain local ignored
+artifacts. No live Firestore transaction, physical-device acceptance test or
+native APK/IPA build was performed; those results must not be inferred from this
+table.
 
 ## Code map
 

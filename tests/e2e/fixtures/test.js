@@ -1,7 +1,7 @@
 const { test: base, expect } = require('@playwright/test');
 
 const test = base.extend({
-  diagnostics: [async ({ page }, use, testInfo) => {
+  diagnostics: [async ({ page }, provideDiagnostics, testInfo) => {
     const events = { console: [], pageErrors: [], failedRequests: [], httpErrors: [] };
     const consoleMessage = (message) => events.console.push({ level: message.type(), text: message.text() });
     const pageError = (error) => events.pageErrors.push(error.message);
@@ -12,7 +12,7 @@ const test = base.extend({
     page.on('requestfailed', requestFailed);
     page.on('response', response);
     try {
-      await use(events);
+      await provideDiagnostics(events);
     } finally {
       await testInfo.attach('browser-diagnostics', { body: JSON.stringify(events, null, 2), contentType: 'application/json' });
       if (!page.isClosed()) {

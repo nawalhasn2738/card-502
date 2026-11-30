@@ -55,11 +55,21 @@ test('name input has a visible focus indicator and keyboard validation remains u
 test('pause cancels the pending bot timer and Resume schedules exactly one fresh turn', async ({ page }) => {
   await S.load(page, { hands: [['6S', '5D'], ['4S', '3D']] });
   const played = await S.play(page, '6S');
-  await S.clickFrozen(page, S.button(page, 'Game menu'));
+  await S.button(page, 'Game menu').press('Enter');
   await page.clock.runFor(3000);
   expect(await S.read(page)).toEqual(played);
-  await expect(page.getByRole('dialog', { name: 'Paused' })).toBeVisible();
-  await S.clickFrozen(page, S.button(page, 'Resume'));
+  const sheet = page.getByRole('dialog', { name: 'Paused' });
+  const resume = sheet.getByRole('button', { name: 'Resume', exact: true });
+  await expect(sheet).toBeVisible();
+  // Let the sheet finish entering while pause keeps the bot timer cancelled.
+  await page.clock.resume();
+  await expect(resume).toBeVisible();
+  await expect(resume).toBeEnabled();
+  await resume.click({ trial: true });
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 60_000));
+  // Keyboard activation uses the actual control without waiting for frozen RAFs.
+  await resume.press('Enter');
+  await expect(sheet).toHaveCount(0);
   await page.clock.runFor(900);
   const moved = await S.changed(page, played.version);
   expect(moved.version).toBe(played.version + 1);
