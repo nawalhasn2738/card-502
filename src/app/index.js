@@ -110,6 +110,7 @@ export default function Home() {
               onPress={() => router.push('/setup')}
             />
           )}
+          <SecondaryButton label="History" icon={<Icon name="book" size={18} />} onPress={() => router.push('/history')} />
           <Text style={styles.footer}>2–6 players · one 52-card deck · 7 cards each</Text>
         </Animated.View>
       </SafeAreaView>

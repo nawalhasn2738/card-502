@@ -15,9 +15,17 @@ import { Outfit_600SemiBold } from '@expo-google-fonts/outfit/600SemiBold';
 import { Outfit_700Bold } from '@expo-google-fonts/outfit/700Bold';
 import { Outfit_800ExtraBold } from '@expo-google-fonts/outfit/800ExtraBold';
 import { GameProvider } from '../state/GameContext';
+import useSaveGameHistory from '../hooks/useSaveGameHistory';
 import { colors } from '../ui/theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
+
+function Application({ children }) {
+  const historySaveStatus = useSaveGameHistory();
+  // Retain status here for later UI integration without changing route screens.
+  void historySaveStatus;
+  return children;
+}
 
 export default function RootLayout() {
   const [loaded, error] = useFonts({
@@ -33,21 +41,23 @@ export default function RootLayout() {
       <SafeAreaProvider>
         {/* One provider for the whole app: every screen shares the same game. */}
         <GameProvider>
-          <StatusBar style="light" />
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: colors.night },
-              animation: 'fade',
-            }}
-          >
-            <Stack.Screen name="index" />
-            <Stack.Screen name="setup" options={{ animation: 'slide_from_right' }} />
-            <Stack.Screen name="game" options={{ gestureEnabled: false }} />
-            <Stack.Screen name="results" options={{ gestureEnabled: false, animation: 'slide_from_bottom' }} />
-            <Stack.Screen name="game-over" options={{ gestureEnabled: false }} />
-            <Stack.Screen name="debug" options={{ animation: 'slide_from_right', contentStyle: { backgroundColor: '#fff' } }} />
-          </Stack>
+          <Application>
+            <StatusBar style="light" />
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor: colors.night },
+                animation: 'fade',
+              }}
+            >
+              <Stack.Screen name="index" />
+              <Stack.Screen name="setup" options={{ animation: 'slide_from_right' }} />
+              <Stack.Screen name="game" options={{ gestureEnabled: false }} />
+              <Stack.Screen name="results" options={{ gestureEnabled: false, animation: 'slide_from_bottom' }} />
+              <Stack.Screen name="game-over" options={{ gestureEnabled: false }} />
+              <Stack.Screen name="debug" options={{ animation: 'slide_from_right', contentStyle: { backgroundColor: '#fff' } }} />
+            </Stack>
+          </Application>
         </GameProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
