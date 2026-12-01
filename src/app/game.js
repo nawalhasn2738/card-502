@@ -82,6 +82,14 @@ export default function Game() {
   const botThinking = playing && current?.isBot && !current.eliminated;
   const roundDone = !!state && !playing;
 
+  // Spectators should reach final standings without dismissing a bot-only game.
+  useEffect(() => {
+    if (focused && !menu && human?.eliminated && state?.phase === 'gameOver') {
+      const timer = setTimeout(() => router.replace('/game-over'), 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [focused, menu, human?.eliminated, state?.phase, router]);
+
   // ----- measuring the overlay origin for card flights -----
   const measureRoot = useCallback(() => {
     requestAnimationFrame(() => rootRef.current?.measureInWindow?.((x, y) => setOrigin({ x, y })));
@@ -385,7 +393,7 @@ export default function Game() {
           {human.eliminated ? (
             <Animated.View entering={FadeInDown} style={styles.spectator}>
               <Text style={styles.spectatorTitle}>You’re out of this game</Text>
-              <Text style={styles.spectatorText}>The bots will play on until one is left standing.</Text>
+              <Text style={styles.spectatorText}>Keep this table open to watch the bots finish. Rounds advance automatically until one player remains. Leaving pauses the game.</Text>
               <View style={styles.actions}>
                 <SecondaryButton size="md" label="Leave" icon={<Icon name="home" size={18} />} onPress={leave} style={styles.actionBtn} />
                 <PrimaryButton size="md" label="New deal" icon={<Icon name="refresh" size={18} color={colors.goldInk} />} onPress={() => setMenu('restart')} style={styles.actionBtn} />

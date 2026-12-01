@@ -37,7 +37,7 @@ test('protected bot champion at 502 has an accurate Game Over explanation', asyn
   expect([ended.state.phase, ended.state.winnerId]).toEqual(['gameOver', 'p1']);
   expect(ended.state.players.map((p) => [p.score, p.eliminated])).toEqual([[502, true], [502, false]]);
   await page.clock.resume();
-  await S.button(page, 'Game Over - final standings').click();
+  await expect(page).toHaveURL(/\/game-over$/);
   await expect(page.getByText('Nova wins', { exact: true })).toBeVisible();
   await expect(page.getByText('Last player standing under 502', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Last player standing', { exact: true })).toBeVisible();

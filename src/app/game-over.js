@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useContext, useEffect, useRef } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Redirect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -13,6 +13,7 @@ import Icon from '../components/Icon';
 import { PrimaryButton, SecondaryButton } from '../components/Buttons';
 import { RULES } from '../logic/constants';
 import { useGame } from '../state/GameContext';
+import { HistorySaveStatusContext } from '../state/HistorySaveStatusContext';
 import { seatColor } from '../ui/players';
 import { haptic } from '../ui/haptics';
 import { colors, fonts, radius } from '../ui/theme';
@@ -48,6 +49,7 @@ function Halo({ size }) {
 export default function GameOver() {
   const router = useRouter();
   const { state, dispatch } = useGame();
+  const historySaveStatus = useContext(HistorySaveStatusContext);
   const restarting = useRef(false);
 
   useEffect(() => { haptic.success(); }, []);
@@ -109,6 +111,13 @@ export default function GameOver() {
         </ScrollView>
 
         <Animated.View entering={FadeInDown.delay(900)} style={styles.footer}>
+          <Text style={styles.subtitle} accessibilityLiveRegion="polite">
+            {historySaveStatus === 'saved' ? 'Game saved to History.'
+              : historySaveStatus === 'failed' ? 'Game history could not be saved. Check your Firebase setup, permissions and connection.'
+                : 'Saving game history…'}
+          </Text>
+          <SecondaryButton size="md" label="View game history" disabled={historySaveStatus === 'saving' || historySaveStatus === 'idle'}
+            icon={<Icon name="book" size={18} />} onPress={() => router.push('/history')} />
           <PrimaryButton label="Play again" sublabel="Same players, fresh scores"
             icon={<Icon name="refresh" size={20} color={colors.goldInk} />} onPress={playAgain} />
           <View style={styles.footerRow}>

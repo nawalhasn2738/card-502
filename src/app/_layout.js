@@ -16,15 +16,14 @@ import { Outfit_700Bold } from '@expo-google-fonts/outfit/700Bold';
 import { Outfit_800ExtraBold } from '@expo-google-fonts/outfit/800ExtraBold';
 import { GameProvider } from '../state/GameContext';
 import useSaveGameHistory from '../hooks/useSaveGameHistory';
+import { HistorySaveStatusContext } from '../state/HistorySaveStatusContext';
 import { colors } from '../ui/theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function Application({ children }) {
   const historySaveStatus = useSaveGameHistory();
-  // Retain status here for later UI integration without changing route screens.
-  void historySaveStatus;
-  return children;
+  return <HistorySaveStatusContext.Provider value={historySaveStatus}>{children}</HistorySaveStatusContext.Provider>;
 }
 
 export default function RootLayout() {

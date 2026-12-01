@@ -230,7 +230,7 @@ for (const champion of ['human', 'bot']) {
     await assertEnd(page, before, ended, champion === 'human' ? 'p0' : 'p1');
     await expect(S.button(page, 'Next Round')).toHaveCount(0);
     await page.clock.resume();
-    await S.button(page, 'Game Over - final standings').click();
+    if (champion === 'human') await S.button(page, 'Game Over - final standings').click();
     await expect(page).toHaveURL(/\/game-over$/);
     await expect(page.getByText(champion === 'human' ? 'You win!' : 'Nova wins', { exact: true })).toBeVisible();
     for (const p of ended.state.players) {

@@ -76,7 +76,7 @@ rule interpretations, including unresolved reference ambiguities.
 | `/setup` | `src/app/setup.js` | Human name, 1–5 bots and seat preview |
 | `/game` | `src/app/game.js` | Table, opponents, hand, play/draw actions and pause |
 | `/results` | `src/app/results.js` | Round points, leftover cards, totals, eliminations and Next Round |
-| `/game-over` | `src/app/game-over.js` | Champion, final standings, Play again, Players and Home |
+| `/game-over` | `src/app/game-over.js` | Champion, final standings, save status, History, Play again, Players and Home |
 | `/history` | `src/app/history.js` | Latest 50 saved games, scores, dates and loading/empty/error/Retry states |
 | `/debug` | `src/app/debug.js` | Development-only testing screen; long-press Home's 502 title |
 
@@ -87,6 +87,15 @@ Large hands scroll horizontally. Android Back on the table opens pause.
 Setup requires a trimmed human name of 1–14 characters. Pause stops bots; Home
 preserves the in-memory game for Continue. Reloading or closing the app loses
 that game. Firestore history is completed results, not resumable game state.
+
+There is no fixed round cap. The game ends when only one non-eliminated player
+remains, using the existing 502-point threshold and round-winner protection.
+After the human is eliminated, bot-only rounds advance automatically after a
+three-second results pause while the table stays open. Pause or leaving the
+table suspends this progression; Continue resumes it. Final standings open
+automatically when the bots finish. View game history opens the existing History
+screen after the save attempt settles; a failed save is explicitly reported.
+No early elimination or artificial winner is introduced.
 
 Direct `/debug` access redirects Home in production. The temporary debug UI still
 contains legacy Jack rank-demand buttons, which correctly return
@@ -203,7 +212,8 @@ cannot establish that scores are honest.
   from re-renders and Strict Mode effect replay. Leaving `gameOver` resets the
   guard for another game. Failures do not retry automatically or block play.
   This is a mounted-session attempt guard, not durable database idempotency.
-  Save status is retained internally but is not displayed to the player.
+  Final standings display the existing save status and a direct History button;
+  the button waits until the save attempt settles before fetching records.
 - `saveGame(record)` uses `addDoc()` on `games` and adds `finishedAt` with
   `serverTimestamp()`, overriding any caller-supplied date.
 - `fetchGames(limitCount = 50)` reads `games`, orders by `finishedAt` descending,
