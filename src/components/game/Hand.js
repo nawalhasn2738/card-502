@@ -186,8 +186,8 @@ export default memo(Hand);
 
 const styles = StyleSheet.create({
   slot: { position: 'absolute', top: 0, left: 0 },
-  dim: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(7,10,22,0.48)' },
-  playable: { ...StyleSheet.absoluteFillObject, borderWidth: 2, borderColor: 'rgba(233,196,106,0.85)' },
+  dim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(7,10,22,0.48)' },
+  playable: { ...StyleSheet.absoluteFill, borderWidth: 2, borderColor: 'rgba(233,196,106,0.85)' },
   selected: {
     position: 'absolute', left: -3, top: -3, right: -3, bottom: -3,
     borderWidth: 3, borderColor: colors.goldBright,

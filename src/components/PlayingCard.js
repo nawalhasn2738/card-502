@@ -127,12 +127,12 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth, borderColor: colors.cardFaceEdge,
   },
   innerBorder: {
-    ...StyleSheet.absoluteFillObject, borderWidth: 1, borderColor: 'rgba(27,32,51,0.08)',
+    ...StyleSheet.absoluteFill, borderWidth: 1, borderColor: 'rgba(27,32,51,0.08)',
   },
   corner: { position: 'absolute', alignItems: 'center' },
   cornerFlip: { transform: [{ rotate: '180deg' }] },
   rank: { fontFamily: fonts.display, includeFontPadding: false },
-  center: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  center: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   facePanel: {
     borderWidth: 1.5, alignItems: 'center', justifyContent: 'center',
     backgroundColor: 'rgba(233,196,106,0.18)',
@@ -144,7 +144,7 @@ const styles = StyleSheet.create({
   },
   badge: { position: 'absolute', paddingHorizontal: 4, paddingVertical: 1.5, borderRadius: 4 },
   badgeText: { fontFamily: fonts.black, letterSpacing: 0.4 },
-  backBorder: { ...StyleSheet.absoluteFillObject, borderWidth: 1.2, borderColor: 'rgba(233,196,106,0.55)' },
+  backBorder: { ...StyleSheet.absoluteFill, borderWidth: 1.2, borderColor: 'rgba(233,196,106,0.55)' },
   emblem: {
     alignItems: 'center', justifyContent: 'center', backgroundColor: colors.backB,
     borderWidth: 1.2, borderColor: colors.gold,
