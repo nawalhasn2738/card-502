@@ -125,42 +125,70 @@ Firebase never becomes the source of truth for the active game.
 
 ### Configuration
 
-Register a Web app in your Firebase project and paste its Firebase Web
-configuration into [src/services/firebaseConfig.js](src/services/firebaseConfig.js).
-Supply `apiKey`, `authDomain`, `projectId`, `storageBucket`, `messagingSenderId`,
-and `appId`. Do not substitute a service-account private key.
+Configuration is read by [src/services/firebaseConfig.js](src/services/firebaseConfig.js)
+from Expo environment variables. All six values are required. No actual values
+belong in tracked source files; [.env.example](.env.example) contains placeholders.
+Live Firestore saving and retrieval remain unverified until the checklist below
+passes against your project.
 
-**The current template has empty values. Live Firestore saving and retrieval
-have not been demonstrated.** Reload after supplying the actual values.
-Configuration is read from this file, not environment variables. The submitted
-template intentionally remains empty, so each fresh clone needs the actual Web
-configuration locally to enable optional history. Never paste service-account
-credentials into the app, documentation, or repository.
+1. In [Firebase Console](https://console.firebase.google.com/), select your project
+   (`card-game-a1f1a` for the Web configuration supplied for this setup). Open
+   **Project settings → General → Your apps**, select or register a **Web** app,
+   then open **SDK setup and configuration → Config**.
+2. In the project root, run `Copy-Item .env.example .env` (PowerShell), or
+   `cp .env.example .env` (macOS/Linux). Replace every placeholder using this mapping:
 
-The intended project is `502-card-game`, using the `(default)` Firestore database
-in `asia-south1`; confirm these in Firebase Console. The client uses
-`getFirestore(app)` and does not set the database region. Configuration and local
-initialization alone do not prove network access or read/write permission.
+   ```dotenv
+   EXPO_PUBLIC_FIREBASE_API_KEY=your-firebase-web-api-key
+   EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=your-project-id.firebaseapp.com
+   EXPO_PUBLIC_FIREBASE_PROJECT_ID=your-project-id
+   EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=your-storage-bucket-from-firebase-console
+   EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=your-messaging-sender-id
+   EXPO_PUBLIC_FIREBASE_APP_ID=your-firebase-web-app-id
+   ```
 
-In Firebase Console:
+   These correspond to `apiKey`, `authDomain`, `projectId`, `storageBucket`,
+   `messagingSenderId`, and `appId`, respectively. Copy the bucket value exactly;
+   do not infer its suffix. `measurementId` is optional and unused: this app does
+   not initialize Analytics. `.env` and environment variants are ignored by Git;
+   only the example is tracked. `git check-ignore .env` should print `.env`.
+   Do not copy the HTML entities or trailing backslashes from a pasted snippet.
+3. Open **Build → Firestore Database** and create a **Cloud Firestore `(default)`**
+   database if none exists. Choose the intended location before creating it;
+   preserve any existing database. This client uses `getFirestore(app)`, not
+   Realtime Database or a named database. The `games` collection is created on
+   the first successful completed-game save; do not seed fake records.
+4. Review **Firestore Database → Rules** with the project owner. This existing
+   client needs permission to list/read `games` and create its completed-game
+   documents. Production defaults may deny access. No rules are deployed here;
+   do not open the whole database or rely on unrestricted test mode for production.
+5. **Authentication:** the current implementation imports no Firebase Auth SDK
+   and never signs in. No authentication provider, including Anonymous, is
+   required by the client itself. If deployed rules require `request.auth != null`,
+   this client will get permission errors. Enabling Anonymous in Console alone
+   does not sign it in. If that policy is required, enable **Build → Authentication
+   → Sign-in method → Anonymous** and separately implement an approved anonymous
+   sign-in flow before saving/fetching. No auth flow or schema change is included
+   in this configuration fix.
+6. Start with `npx expo start --clear` (or `npm run web` for web), then fully reload
+   the app after changing `.env`. For an exported bundle, re-run
+   `npx expo export --platform web`; environment values are substituted at bundle
+   time. Configure the same six variables in the build environment for remote
+   builds rather than committing `.env`.
+7. Open Home → History. Missing or whitespace-only values produce **History is
+   unavailable** with the exact missing variable names and setup guidance, plus
+   Retry. Gameplay still works. After supplying values and reloading, follow the
+   live checklist below; a successful initialization is not evidence of a save
+   or retrieval. A permission/network error is not an empty history.
 
-1. Select the intended project, open Project settings, and register/select a Web
-   app. Copy its six Web SDK fields into the local configuration template.
-2. Open Build → Firestore Database. Confirm a `(default)` database exists, or
-   create it with the intended location. This client does not use Realtime
-   Database or a named Firestore database. Do not replace an existing database.
-3. Review the deployed rules with the project owner. The current unauthenticated
-   client needs reads of `games` and creates of completed-game documents. Do not
-   assume production-mode defaults allow this, or broaden all database access.
-   No rules are deployed by this repository; any rules decision is manual.
-4. Reload the app, finish a game, and inspect the automatically created `games`
-   collection. Documents should contain the record fields below and a server
-   `finishedAt` timestamp. There is no need to seed a fake result.
-
-Do not enable unrestricted test-mode access as a production security solution.
-With public reads/creates, any unauthenticated client can read or submit records;
-field validation alone cannot prove an honest result. Stronger trust guarantees
-would require additional authentication/server validation outside this project.
+[Expo environment variable documentation](https://docs.expo.dev/guides/environment-variables/)
+requires direct `process.env.EXPO_PUBLIC_*` references, as used here. These Web SDK
+settings are visible in compiled apps; Git ignoring does not make them secrets.
+Never put service-account keys or other private credentials in these variables.
+[Firebase Security Rules](https://firebase.google.com/docs/firestore/security/get-started)
+control database access. History remains a shared collection without a per-user
+filter; public read/create permission permits unauthenticated submissions and
+cannot establish that scores are honest.
 
 ### Save and fetch flow
 

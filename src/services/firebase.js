@@ -20,7 +20,18 @@ try {
   );
 
   if (missingFields.length > 0) {
-    throw new Error(`Missing Firebase configuration: ${missingFields.join(', ')}`);
+    const environmentNames = {
+      apiKey: 'EXPO_PUBLIC_FIREBASE_API_KEY',
+      authDomain: 'EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN',
+      projectId: 'EXPO_PUBLIC_FIREBASE_PROJECT_ID',
+      storageBucket: 'EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET',
+      messagingSenderId: 'EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID',
+      appId: 'EXPO_PUBLIC_FIREBASE_APP_ID',
+    };
+    throw new Error(
+      `Missing Firebase configuration: ${missingFields.map((field) => environmentNames[field]).join(', ')}. ` +
+      'Copy .env.example to .env, fill in your Firebase Web app values, then fully reload the app.',
+    );
   }
 
   // A named app may exist without the default app used by this service.
