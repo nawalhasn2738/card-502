@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createDeck } = require('../src/logic/deck');
 const { handPoints, cardPoints } = require('../src/logic/scoring');
-const { SUITS, RANKS } = require('../src/logic/constants');
+const { SUITS, RANKS, RULES } = require('../src/logic/constants');
 const R = require('../src/logic/rules');
 const { getPlayableCards } = require('../src/logic/rules');
 const E = require('../src/logic/engine');
@@ -575,3 +575,141 @@ test('turn validation: complete valid current players still play, draw and accep
   assert.equal(passed.pendingSkip, false);
   assert.equal(passed.currentPlayer, 1);
 });
+
+// Flag tests restore the shared defaults even when an assertion fails.
+function withRules(overrides, run) {
+  const previous = Object.fromEntries(Object.keys(overrides).map((key) => [key, RULES[key]]));
+  Object.assign(RULES, overrides);
+  try { return run(); } finally { Object.assign(RULES, previous); }
+}
+
+for (const enabled of [false, true]) {
+  test(`jackPlayableOnPenalty=${enabled}: legality, suit demand and penalty cancellation agree`, () => withRules({ jackPlayableOnPenalty: enabled }, () => {
+    for (const extra of [{ pendingDraw: 4, pendingType: 'two' }, { pendingDraw: 5, pendingType: 'ace' }, { pendingSkip: true }]) {
+      const state = frozen(setup({ hands: [[c('J', 'clubs'), c('3', 'hearts')], [c('4', 'clubs')], [c('5', 'diamonds')]], top: c('2', 'hearts'), extra }));
+      const before = JSON.stringify(state);
+      assert.equal(R.isLegalPlay(state, c('J', 'clubs')), enabled);
+      assert.equal(getPlayableCards(state, 0).some((card) => card.id === 'JC'), enabled);
+      const next = E.playCard(state, { cardId: 'JC', chosenSuit: 'diamonds' });
+      if (!enabled) assert.deepEqual(next, { ...state, lastEvent: { type: 'INVALID', reason: 'ILLEGAL_CARD' } });
+      else {
+        assert.equal(E.playCard(state, { cardId: 'JC' }).lastEvent.reason, 'JACK_NEEDS_SUIT');
+        assert.deepEqual([next.pendingDraw, next.pendingType, next.pendingSkip], [0, null, false]);
+        assert.equal(next.chosenSuit, 'diamonds');
+        assert.equal(next.currentPlayer, 1);
+        assert.equal(next.players[1].hand.length, 1);
+        assert.equal(next.lastEvent.type, 'PLAY');
+      }
+      assert.equal(JSON.stringify(state), before);
+    }
+  }));
+
+  test(`eightCancelPassesSkipOn=${enabled}: cancelling a skip either passes it or only cancels`, () => withRules({ eightCancelPassesSkipOn: enabled }, () => {
+    for (const canCounter of [false, true]) {
+      const state = frozen(setup({ hands: [[c('8', 'clubs'), c('3', 'hearts')], [c(canCounter ? '8' : '4', 'diamonds')], [c('5', 'spades')]], top: c('8', 'hearts'), extra: { pendingSkip: true } }));
+      const next = E.playCard(state, { cardId: '8C' });
+      assert.equal(next.pendingSkip, enabled && canCounter);
+      assert.equal(next.currentPlayer, enabled && !canCounter ? 2 : 1);
+      assert.equal(next.lastEvent.skippedId, enabled && !canCounter ? 'p1' : null);
+      const ordinary = E.playCard({ ...state, pendingSkip: false }, { cardId: '8C' });
+      assert.equal(ordinary.pendingSkip, canCounter, 'an initial 8 still starts a skip');
+      assert.equal(ordinary.currentPlayer, canCounter ? 1 : 2);
+    }
+  }));
+
+  test(`drawRequiresNoPlayable=${enabled}: optional draw, forced penalties and skip validation`, () => withRules({ drawRequiresNoPlayable: enabled }, () => {
+    for (const extra of [{}, { pendingDraw: 2, pendingType: 'two' }, { pendingDraw: 5, pendingType: 'ace' }]) {
+      const hand = extra.pendingType === 'two' ? [c('2', 'clubs')] : extra.pendingType === 'ace' ? [c('A', 'clubs')] : [c('9', 'clubs')];
+      const state = frozen(setup({ hands: [hand, [c('3', 'clubs')]], top: c('9', 'hearts'), extra }));
+      const next = E.drawCard(state, seeded(2));
+      if (enabled) assert.deepEqual(next, { ...state, lastEvent: { type: 'INVALID', reason: 'HAS_PLAYABLE' } });
+      else {
+        assert.equal(next.lastEvent.type, extra.pendingDraw ? 'PENALTY_DRAW' : 'DRAW');
+        assert.equal(next.currentPlayer, 1);
+        assert.equal(next.players[0].hand.length, 1 + (extra.pendingDraw || 1));
+      }
+    }
+    const stuck = frozen(setup({ hands: [[c('4', 'clubs')], [c('3', 'clubs')]], top: c('9', 'hearts') }));
+    assert.equal(E.drawCard(stuck).lastEvent.type, 'DRAW');
+    const penalty = { ...stuck, pendingDraw: 2, pendingType: 'two' };
+    assert.equal(E.drawCard(penalty).lastEvent.type, 'PENALTY_DRAW');
+    const skipped = { ...stuck, pendingSkip: true };
+    assert.equal(E.drawCard(skipped).lastEvent.reason, 'SKIP_PENDING');
+    const counter = { ...skipped, players: [{ ...skipped.players[0], hand: [c('8', 'clubs')] }, skipped.players[1]] };
+    assert.equal(E.drawCard(counter).lastEvent.reason, enabled ? 'HAS_PLAYABLE' : 'SKIP_PENDING');
+  }));
+}
+
+for (const enabled of [false, true]) {
+  test(`goingOutAppliesPenalty=${enabled}: final attacks settle before scoring without a counter`, () => withRules({ goingOutAppliesPenalty: enabled }, () => {
+    for (const [card, extra, penalty] of [
+      [c('2', 'hearts'), {}, 2],
+      [c('2', 'hearts'), { pendingDraw: 4, pendingType: 'two' }, 6],
+      [c('A', 'spades'), {}, 5],
+      [c('A', 'clubs'), { pendingDraw: 5, pendingType: 'ace' }, 5],
+    ]) {
+      const state = setup({ hands: [[card], [c('2', 'clubs')], [c('4', 'clubs')]], top: c('9', card.suit), extra });
+      state.drawPile = ['3', '4', '5', '6', '7', '9'].map((rank) => c(rank, 'spades'));
+      const before = JSON.stringify(state);
+      const next = E.playCard(frozen(state), { cardId: card.id });
+      assert.equal(next.players[1].hand.length, 1 + (enabled ? penalty : 0));
+      assert.equal(next.roundResult.points.p1, 30 + (enabled ? penalty * 5 : 0));
+      assert.equal(next.players[1].score, next.roundResult.points.p1);
+      assert.equal(next.roundResult.points.p0, 0);
+      assert.equal(next.phase, 'roundOver');
+      assertReset(next);
+      assert.equal(JSON.stringify(state), before);
+    }
+    const eight = frozen(setup({ hands: [[c('8', 'hearts')], [c('8', 'clubs')], [c('4', 'clubs')]], top: c('9', 'hearts') }));
+    const ended = E.playCard(eight, { cardId: '8H' });
+    assert.equal(ended.roundResult.skippedId, enabled ? 'p1' : undefined);
+    assert.equal(ended.lastEvent.skippedId, enabled ? 'p1' : undefined);
+    assert.deepEqual(ended.roundResult.points, { p0: 0, p1: 30, p2: 5 });
+    assertReset(ended);
+    const threshold = setup({ hands: [[c('2', 'hearts')], [c('3', 'clubs')]], top: c('9', 'hearts') });
+    threshold.players[1].score = 490;
+    threshold.drawPile = [c('4', 'spades'), c('5', 'spades')];
+    const scored = E.playCard(frozen(threshold), { cardId: '2H' });
+    assert.equal(scored.players[1].score, enabled ? 505 : 495);
+    assert.equal(scored.phase, enabled ? 'gameOver' : 'roundOver');
+    // This flag affects going out only: a non-final 2 always starts a penalty.
+    const attack = { ...eight, players: [{ ...eight.players[0], hand: [c('2', 'hearts'), c('3', 'hearts')] }, ...eight.players.slice(1)] };
+    assert.equal(E.playCard(attack, { cardId: '2H' }).pendingDraw, 2);
+  }));
+}
+
+for (const mode of ['roundEnder', 'firstSeat']) {
+  test(`allCrossedTieBreak=${mode}: all-cross ties, unique lowest and existing winner protection`, () => withRules({ allCrossedTieBreak: mode }, () => {
+    // Seat 2 ends with 7H and scores five, so every player finishes on 505.
+    const state = setup({ hands: [[c('3', 'clubs')], [c('4', 'clubs')], [c('7', 'hearts'), c('5', 'clubs')]], top: c('9', 'hearts'), current: 2 });
+    state.players.forEach((p) => { p.score = 500; });
+    const next = E.playCard(frozen(state), { cardId: '7H' });
+    assert.equal(next.winnerId, mode === 'roundEnder' ? 'p2' : 'p0');
+    assert.equal(next.roundResult.winnerId, 'p2', 'round finisher and game survivor are distinct identities');
+    assert.equal(next.phase, 'gameOver');
+    assert.deepEqual(next.players.map((p) => p.score), [505, 505, 505]);
+    assert.deepEqual(next.roundResult.eliminatedIds, mode === 'roundEnder' ? ['p0', 'p1'] : ['p1', 'p2']);
+    // A tie among lower scorers is configurable; default still protects the ender.
+    const higherEnder = { ...state, players: state.players.map((p, i) => ({ ...p, score: i === 2 ? 600 : 500 })) };
+    assert.equal(E.playCard(higherEnder, { cardId: '7H' }).winnerId, mode === 'roundEnder' ? 'p2' : 'p0');
+    // With a unique minimum there is no tie to break; protection is unchanged.
+    const unique = { ...state, players: state.players.map((p, i) => ({ ...p, score: 500 + i * 10 })) };
+    assert.equal(E.playCard(unique, { cardId: '7H' }).winnerId, 'p2');
+    const notAllCrossed = { ...state, players: state.players.map((p, i) => ({ ...p, score: i === 0 ? 0 : 500 })) };
+    const continued = E.playCard(notAllCrossed, { cardId: '7H' });
+    assert.equal(continued.phase, 'roundOver');
+    assert.deepEqual(continued.players.map((p) => p.eliminated), [false, true, false]);
+  }));
+}
+
+test('combined flags: a final Jack cancels penalties and a cancelling final 8 need not pass a skip', () => withRules({ goingOutAppliesPenalty: true, jackPlayableOnPenalty: true, eightCancelPassesSkipOn: false }, () => {
+  const jack = frozen(setup({ hands: [[c('J', 'clubs')], [c('3', 'clubs')]], top: c('2', 'hearts'), extra: { pendingDraw: 6, pendingType: 'two' } }));
+  const ended = E.playCard(jack, { cardId: 'JC', chosenSuit: 'hearts' });
+  assert.equal(ended.players[1].hand.length, 1);
+  assert.equal(ended.roundResult.points.p1, 5);
+  assertReset(ended);
+  const eight = frozen(setup({ hands: [[c('8', 'clubs')], [c('3', 'clubs')]], top: c('8', 'hearts'), extra: { pendingSkip: true } }));
+  const cancelled = E.playCard(eight, { cardId: '8C' });
+  assert.equal(cancelled.roundResult.skippedId, undefined);
+  assertReset(cancelled);
+}));

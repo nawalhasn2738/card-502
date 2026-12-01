@@ -10,6 +10,11 @@ const RULES = {
   eliminationScore: 502,    // from the original site
   twoPenalty: 2,            // a 2 makes the next player draw 2 (stacks)
   aceOfSpadesPenalty: 5,    // Ace of Spades makes the next player draw 5
+  goingOutAppliesPenalty: true, // Preserve the existing final-card draw penalties.
+  jackPlayableOnPenalty: false,
+  eightCancelPassesSkipOn: true,
+  drawRequiresNoPlayable: false,
+  allCrossedTieBreak: 'roundEnder', // Alternative: 'firstSeat' for tied lowest scores.
 
 };
 

@@ -121,10 +121,16 @@ function endRound(s, endedByIdx, reason) {
     p.score += pts;
   });
   const eliminatedIds = [];
+  let protectedId = endedBy;
+  if (active.every((p) => p.score >= RULES.eliminationScore) && RULES.allCrossedTieBreak !== 'roundEnder') {
+    const lowest = Math.min(...active.map((p) => p.score));
+    const tied = active.filter((p) => p.score === lowest);
+    // Opt into first-seat tie-breaking only for an actual lowest-score tie.
+    // Otherwise retain the established round-ender protection.
+    if (tied.length > 1) protectedId = tied[0].id;
+  }
   active.forEach((p) => {
-    // Explicit round-winner protection takes precedence over the ambiguous
-    // all-cross-502 fallback. Equal-score fallback is therefore unnecessary.
-    if (p.score >= RULES.eliminationScore && p.id !== endedBy) {
+    if (p.score >= RULES.eliminationScore && p.id !== protectedId) {
       p.eliminated = true;
       eliminatedIds.push(p.id);
     }
@@ -171,12 +177,17 @@ function playCard(state, action = {}, rng = Math.random) {
   }
 
   const s = clone(state);
+  const cancellingSkip = state.pendingSkip && R.isEight(card);
   const player = s.players[idx];
   player.hand = player.hand.filter((c) => c.id !== cardId);
   s.discardPile.push(card);
   s.chosenSuit = R.isJack(card) ? chosenSuit ?? null : null;
   delete s.chosenRank;
   s.pendingSkip = false;
+  if (R.isJack(card) && RULES.jackPlayableOnPenalty) {
+    s.pendingDraw = 0;
+    s.pendingType = null;
+  }
   s.lastEvent = { type: 'PLAY', playerId: player.id, card,
     chosenSuit: s.chosenSuit, skippedId: null };
 
@@ -193,14 +204,23 @@ function playCard(state, action = {}, rng = Math.random) {
   s.currentPlayer = nextActive(s, idx);
   if (player.hand.length === 0) {
     // A final counter also passes the whole penalty, with no response turn.
-    if (s.pendingDraw > 0) {
+    if (RULES.goingOutAppliesPenalty && s.pendingDraw > 0) {
       s.players[s.currentPlayer].hand.push(...takeFromPile(s, s.pendingDraw, rng));
+    }
+    let skippedId;
+    if (RULES.goingOutAppliesPenalty && R.isEight(card) && (!cancellingSkip || RULES.eightCancelPassesSkipOn)) {
+      skippedId = s.players[s.currentPlayer].id;
+      s.currentPlayer = nextActive(s, s.currentPlayer);
     }
     s.currentPlayer = idx;
     endRound(s, idx, 'EMPTY_HAND');
+    if (skippedId) {
+      s.roundResult.skippedId = skippedId;
+      s.lastEvent.skippedId = skippedId;
+    }
     return s;
   }
-  if (R.isEight(card)) {
+  if (R.isEight(card) && (!cancellingSkip || RULES.eightCancelPassesSkipOn)) {
     const next = s.players[s.currentPlayer];
     if (next.hand.some(R.isEight)) s.pendingSkip = true;
     else {
@@ -214,6 +234,9 @@ function playCard(state, action = {}, rng = Math.random) {
 function drawCard(state, rng = Math.random) {
   const error = turnError(state);
   if (error) return invalid(state, error);
+  if (RULES.drawRequiresNoPlayable && R.getPlayableCards(state, state.currentPlayer).length > 0) {
+    return invalid(state, 'HAS_PLAYABLE');
+  }
   if (state.pendingSkip) return invalid(state, 'SKIP_PENDING');
   const s = clone(state);
   const player = s.players[s.currentPlayer];

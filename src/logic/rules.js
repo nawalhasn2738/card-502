@@ -1,5 +1,6 @@
 
 // ---- card identity helpers ----
+const { RULES } = require('./constants');
 const isTwo = (c) => c.rank === '2';
 const isAceOfSpades = (c) => c.rank === 'A' && c.suit === 'spades';
 const isEight = (c) => c.rank === '8';
@@ -20,6 +21,7 @@ const activeSuit = (state) => state?.chosenSuit || topCard(state)?.suit || null;
 // Can this card be played right now (ignoring whose turn it is)?
 function isLegalPlay(state, card) {
   if (!card || !topCard(state)) return false;
+  if (RULES.jackPlayableOnPenalty && isJack(card) && (state.pendingDraw > 0 || state.pendingSkip)) return true;
   if (state.pendingDraw > 0) {
     if (state.pendingType === 'two') return isTwo(card);
     if (state.pendingType === 'ace') return card.rank === 'A';
