@@ -2,7 +2,7 @@
 // No UI code in here, so it can be tested and explained on its own.
 // Invalid actions never throw: they return the same state with lastEvent = { type: 'INVALID', reason }.
 
-const { RULES, SUITS } = require('./constants');
+const { RULES, SUITS, RANKS } = require('./constants');
 const { createDeck, shuffle } = require('./deck');
 const { handPoints } = require('./scoring');
 const R = require('./rules');
@@ -60,7 +60,7 @@ function startRound(prev, rng = Math.random) {
   s.pendingType = null;
   s.pendingSkip = false;
   s.chosenSuit = null;
-  delete s.chosenRank; // discard obsolete rank demands from older snapshots
+  s.chosenRank = null;
   s.winnerId = null;
   s.roundResult = null;
   s.phase = 'playing';
@@ -104,7 +104,7 @@ function createGame(playerConfigs, rng = Math.random) {
     currentPlayer: 0, roundStarter: -1, round: 0,
     phase: 'playing',            // 'playing' | 'roundOver' | 'gameOver'
     pendingDraw: 0, pendingType: null, pendingSkip: false,
-    chosenSuit: null,
+    chosenSuit: null, chosenRank: null,
     roundResult: null, winnerId: null, lastEvent: null,
   };
   return startRound(base, rng);
@@ -147,7 +147,7 @@ function endRound(s, endedByIdx, reason) {
   s.pendingType = null;
   s.pendingSkip = false;
   s.chosenSuit = null;
-  delete s.chosenRank;
+  s.chosenRank = null;
   s.lastEvent = { type: 'ROUND_END', ...s.roundResult };
 }
 
@@ -166,14 +166,17 @@ function playCard(state, action = {}, rng = Math.random) {
   const error = turnError(state);
   if (error) return invalid(state, error);
   if (!action || typeof action !== 'object' || Array.isArray(action)) return invalid(state, 'INVALID_ACTION');
-  const { cardId, chosenSuit } = action;
+  const { cardId, chosenSuit, chosenRank } = action;
   const idx = state.currentPlayer;
   const card = state.players[idx].hand.find((c) => c.id === cardId);
   if (!card) return invalid(state, 'CARD_NOT_IN_HAND');
   if (!R.isLegalPlay(state, card)) return invalid(state, 'ILLEGAL_CARD');
   if (R.isJack(card)) {
-    // Old UI rank buttons must fail explicitly rather than silently changing suit.
-    if (!SUITS.includes(chosenSuit) || action.chosenRank != null) return invalid(state, 'JACK_NEEDS_SUIT');
+    const hasSuit = chosenSuit != null;
+    const hasRank = chosenRank != null;
+    if (hasSuit === hasRank || (hasSuit && !SUITS.includes(chosenSuit)) || (hasRank && !RANKS.includes(chosenRank))) {
+      return invalid(state, 'JACK_NEEDS_DEMAND');
+    }
   }
 
   const s = clone(state);
@@ -182,7 +185,7 @@ function playCard(state, action = {}, rng = Math.random) {
   player.hand = player.hand.filter((c) => c.id !== cardId);
   s.discardPile.push(card);
   s.chosenSuit = R.isJack(card) ? chosenSuit ?? null : null;
-  delete s.chosenRank;
+  s.chosenRank = R.isJack(card) ? chosenRank ?? null : null;
   s.pendingSkip = false;
   if (R.isJack(card) && RULES.jackPlayableOnPenalty) {
     s.pendingDraw = 0;
@@ -190,6 +193,7 @@ function playCard(state, action = {}, rng = Math.random) {
   }
   s.lastEvent = { type: 'PLAY', playerId: player.id, card,
     chosenSuit: s.chosenSuit, skippedId: null };
+  if (s.chosenRank) s.lastEvent.chosenRank = s.chosenRank;
 
   if (R.isSevenOfHearts(card)) { endRound(s, idx, 'SEVEN_OF_HEARTS'); return s; }
 
@@ -198,7 +202,7 @@ function playCard(state, action = {}, rng = Math.random) {
     s.pendingType = 'two';
   }
   if (R.isAceOfSpades(card) || (card.rank === 'A' && s.pendingType === 'ace')) {
-    s.pendingDraw = RULES.aceOfSpadesPenalty;
+    s.pendingDraw += RULES.aceOfSpadesPenalty;
     s.pendingType = 'ace';
   }
   s.currentPlayer = nextActive(s, idx);

@@ -205,24 +205,25 @@ npm run typecheck
 npm run lint
 ```
 
-34 independent browser cases now cover:
+38 independent browser cases cover:
 
-- Four-player 2 chains (2/4/6/8), fixed-five Ace chains through all other Aces,
+- Four-player 2 chains (2/4/6/8), stacking Ace chains (5/10/15/20),
   accepting penalties, and rejecting unrelated specials in UI and reducer.
 - 8 counter chains, accepting a skip without drawing, eliminated-seat traversal,
   and same-player return after an immediate skip.
-- Every Jack suit choice, cancellation/reopening, required-suit and legacy-rank
-  rejection, rapid choice submission, bot suit choice/following, and Jack-on-Jack.
+- Every Jack suit choice, all 13 value options, rank-demand persistence/fulfillment,
+  cancellation/reopening, missing/ambiguous-demand rejection, rapid choice
+  submission, bot suit choice/following, and Jack-on-Jack.
 - 7H wild finishes (including after a Jack call), leftover scoring, winner
   protection above 502, elimination and next-round initialization.
 - Terminal 2/AS attacks and counters, terminal 8/Jack/7H, mandatory draws before
   scores/elimination, no response after a round ends, and bot terminal attacks.
-- Bots drawing rather than bypassing penalties with Jack/7H, drawn counter cards
+- 7H ending pending draws/skips, Jack restrictions under the unchanged flag, drawn counter cards
   staying in hand, rapid duplicate 2 submissions, and restart around special effects.
 - Other Aces having no independent draw attack.
 
 The primary reference comparison and unchanged ambiguities are in
-[the contract](../../docs/CONTRACT.md#phase-3-reference-audit-30-november-2026).
+[the contract](../../docs/CONTRACT.md#reference-rule-alignment-updated-1-december-2026).
 
 Controlled mid-round positions are loaded through a validated development-web
 fixture interface *before* the table mounts, then opened with Home's normal

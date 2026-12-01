@@ -154,7 +154,7 @@ test('7H winner above 502 is SAFE; protection takes precedence over all-cross fa
 for (const [label, hands, top, effects, played, drawTop, expected] of [
   ['final 2', [['2S'], ['4C']], '9S', {}, '2S', ['AS', '7H'], 205],
   ['final AS', [['AS'], ['4C']], '9S', {}, 'AS', ['7H', 'AH', '2C', 'QC', '3D'], 170],
-  ['final counter Ace', [['AH'], ['4C']], 'AS', { pendingDraw: 5, pendingType: 'ace' }, 'AH', ['7H', 'AD', '2C', 'QC', '3D'], 170],
+  ['final counter Ace', [['AH'], ['4C']], 'AS', { pendingDraw: 5, pendingType: 'ace' }, 'AH', ['7H', 'AD', '2C', 'QC', '3D', 'KC', 'JC', '10C', '9C', '8C'], 255],
 ]) {
   test(`${label}: forced cards are included in terminal score before results`, async ({ page }) => {
     const before = await S.load(page, { hands, top, effects, drawTop });

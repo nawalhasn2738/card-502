@@ -16,11 +16,10 @@ function gameReducer(state = initialState, action, rng) {
   if (!state) return state;
   switch (action.type) {
     case 'PLAY_CARD':
-      // Reject obsolete UI/API rank demands; never silently drop them.
-      if (action.chosenRank != null) return invalid(state, 'JACK_NEEDS_SUIT');
       return engine.playCard(state, {
       cardId: action.cardId,
       chosenSuit: action.chosenSuit,
+      chosenRank: action.chosenRank,
     });
     case 'DRAW': return engine.drawCard(state);
     // PASS accepts an 8's pending skip; the engine validates pendingSkip.

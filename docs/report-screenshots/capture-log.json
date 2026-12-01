@@ -1,0 +1,54 @@
+[
+  {
+    "name": "01-home-screen.png",
+    "detail": "Home, before starting a game"
+  },
+  {
+    "name": "02-home-history-navigation.png",
+    "detail": "Home includes visible History navigation"
+  },
+  {
+    "name": "13-history-empty-or-error.png",
+    "detail": "Genuine missing Firebase configuration error; no network records retrieved"
+  },
+  {
+    "name": "03-player-setup.png",
+    "detail": "Default setup options"
+  },
+  {
+    "name": "04-player-names.png",
+    "detail": "Nawal versus Nova, seed 3"
+  },
+  {
+    "name": "05-initial-gameplay.png",
+    "detail": "Real seed-3 seven-card deal"
+  },
+  {
+    "name": "06-human-player-turn.png",
+    "detail": "Human turn before first action"
+  },
+  {
+    "name": "14-mobile-layout.png",
+    "detail": "390 x 844 CSS pixel gameplay, 2x PNG resolution"
+  },
+  {
+    "name": "15-tablet-or-desktop-layout.png",
+    "detail": "Same live game at 1024 x 900 CSS pixels"
+  },
+  {
+    "name": "07-special-card-interaction.png",
+    "detail": "Legal Jack selected; real suit-choice sheet before committing"
+  },
+  {
+    "name": "07b-special-card-result.png",
+    "detail": "State after actual Jack suit selection; bot may have responded"
+  },
+  {
+    "name": "08-bot-turn.png",
+    "detail": "Live bot turn or immediate resulting action"
+  },
+  {
+    "name": "09-round-results.png",
+    "detail": "Scores produced by playing a complete real round"
+  }
+]

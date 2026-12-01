@@ -1,5 +1,6 @@
 const { test, expect } = require('../fixtures/test');
 const S = require('../helpers/special');
+const { RANKS } = require('../../../src/logic/constants');
 const hands = [['6S', 'JC', '7H', '5D', '4D', '10C', '9H'], ['3C', '4C'], ['3D', '5C'], ['8D', '6C'], ['9C', 'QD'], ['KD', 'AD']];
 test.afterEach(async ({ diagnostics }) => {
   expect(diagnostics.pageErrors).toEqual([]);
@@ -208,16 +209,20 @@ test('pause keyboard focus stays in the dialog, Escape resumes, and focus return
   await expect(S.button(page, 'Draw')).toBeVisible();
 });
 
-test('short-height Jack sheet scrolls to every suit and cancellation without clipping', async ({ page }) => {
+test('short-height Jack sheet scrolls to every suit, all values and cancellation without clipping', async ({ page }) => {
   await S.load(page, { hands: [['JC', '6S'], ['3D', '4D']] }, false);
   await S.openJackLive(page);
   await page.setViewportSize({ width: 375, height: 360 });
-  await inside(page, page.getByText('Call a suit', { exact: true }));
+  await inside(page, page.getByText('Call a suit or value', { exact: true }));
   await inside(page, S.button(page, 'Call Spades'));
   await S.button(page, 'Call Diamonds').scrollIntoViewIfNeeded();
   await inside(page, S.button(page, 'Call Diamonds'));
+  for (const rank of RANKS) {
+    await S.button(page, `Call value ${rank}`).scrollIntoViewIfNeeded();
+    await inside(page, S.button(page, `Call value ${rank}`));
+  }
   await S.button(page, 'Keep my Jack').scrollIntoViewIfNeeded();
   await inside(page, S.button(page, 'Keep my Jack'));
   await S.button(page, 'Keep my Jack').click();
-  await expect(page.getByText('Call a suit', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Call a suit or value', { exact: true })).toHaveCount(0);
 });

@@ -21,6 +21,7 @@ const activeSuit = (state) => state?.chosenSuit || topCard(state)?.suit || null;
 // Can this card be played right now (ignoring whose turn it is)?
 function isLegalPlay(state, card) {
   if (!card || !topCard(state)) return false;
+  if (isSevenOfHearts(card)) return true;
   if (RULES.jackPlayableOnPenalty && isJack(card) && (state.pendingDraw > 0 || state.pendingSkip)) return true;
   if (state.pendingDraw > 0) {
     if (state.pendingType === 'two') return isTwo(card);
@@ -28,9 +29,9 @@ function isLegalPlay(state, card) {
     return false;
   }
   if (state.pendingSkip) return isEight(card);
-  if (isSevenOfHearts(card)) return true;
   if (isJack(card)) return true;
   if (state.chosenSuit) return card.suit === state.chosenSuit;
+  if (state.chosenRank) return card.rank === state.chosenRank;
   return card.suit === topCard(state).suit || card.rank === topCard(state).rank;
 }
 

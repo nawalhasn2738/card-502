@@ -52,7 +52,7 @@ function assertReset(s) {
   assert.equal(s.pendingType, null);
   assert.equal(s.pendingSkip, false);
   assert.equal(s.chosenSuit, null);
-  assert.equal('chosenRank' in s, false);
+  assert.equal(s.chosenRank, null);
 }
 
 test('every rank and suit has the original point value', () => {
@@ -99,18 +99,18 @@ test('2s stack and only a 2 counters', () => {
   assert.equal(n.currentPlayer, 0);
 });
 
-test('Ace of Spades starts five, any Ace passes five unchanged, and a 2 cannot counter', () => {
+test('Ace of Spades starts five, counter Aces add five, and a 2 cannot counter', () => {
   const s = setup({ hands: [[c('A', 'spades'), c('3', 'clubs')], [c('A', 'hearts'), c('2', 'clubs')], [c('4', 'clubs')]], top: c('9', 'spades') });
   let n = E.playCard(s, { cardId: 'AS' });
   assert.equal(n.pendingDraw, 5);
   assert.equal(n.pendingType, 'ace');
   assert.equal(E.playCard(n, { cardId: '2C' }).lastEvent.reason, 'ILLEGAL_CARD');
   n = E.playCard(n, { cardId: 'AH' });
-  assert.equal(n.pendingDraw, 5);
+  assert.equal(n.pendingDraw, 10);
   assert.equal(n.pendingType, 'ace');
   n = E.drawCard(n, seeded());
-  assert.equal(n.lastEvent.count, 5);
-  assert.equal(n.players[2].hand.length, 6);
+  assert.equal(n.lastEvent.count, 10);
+  assert.equal(n.players[2].hand.length, 11);
   assert.equal(n.pendingType, null);
   const normal = setup({ hands: [[c('A', 'clubs'), c('3', 'clubs')], [c('4', 'clubs')]], top: c('9', 'clubs') });
   assert.equal(E.playCard(normal, { cardId: 'AC' }).pendingDraw, 0);
@@ -150,19 +150,26 @@ test('8 holder may counter to pass on the skip, or accept; Draw is rejected', ()
   assert.equal(E.playCard(waiting, { cardId: '3H' }).lastEvent.reason, 'ILLEGAL_CARD');
 });
 
-test('Jack is wild and demands a suit only; rank demands are rejected', () => {
+test('Jack is wild and demands exactly one valid suit or rank', () => {
   const s = setup({ hands: [[c('J', 'clubs'), c('3', 'clubs')], [c('5', 'diamonds'), c('9', 'clubs'), c('5', 'hearts'), c('J', 'spades')]], top: c('9', 'hearts') });
   for (const demand of [{}, { chosenSuit: 'clubs', chosenRank: '5' }, { chosenSuit: 'bad' }, { chosenRank: '1' }, { chosenSuit: 'clubs', chosenRank: 'bad' }, { chosenRank: '5', chosenSuit: 'bad' }]) {
-    assert.equal(E.playCard(s, { cardId: 'JC', ...demand }).lastEvent.reason, 'JACK_NEEDS_SUIT');
+    assert.equal(E.playCard(s, { cardId: 'JC', ...demand }).lastEvent.reason, 'JACK_NEEDS_DEMAND');
   }
   const suit = E.playCard(s, { cardId: 'JC', chosenSuit: 'diamonds' });
-  assert.equal('chosenRank' in suit, false);
+  assert.equal(suit.chosenRank, null);
   assert.deepEqual(getPlayableCards(suit, 1).map((card) => card.id), ['5D', 'JS']);
   const normal = E.playCard(suit, { cardId: '5D' });
-  assert.equal('chosenRank' in normal, false);
+  assert.equal(normal.chosenRank, null);
   assert.equal(normal.chosenSuit, null);
   const wild = E.playCard(suit, { cardId: 'JS', chosenSuit: 'spades' });
   assert.equal(wild.chosenSuit, 'spades');
+  const rank = E.playCard(s, { cardId: 'JC', chosenRank: '5' });
+  assert.equal(rank.chosenRank, '5');
+  assert.equal(rank.chosenSuit, null);
+  assert.deepEqual(getPlayableCards(rank, 1).map((card) => card.id), ['5D', '5H', 'JS']);
+  const fulfilled = E.playCard(rank, { cardId: '5H' });
+  assert.equal(fulfilled.chosenRank, null);
+  assert.equal(fulfilled.chosenSuit, null);
 });
 
 test('7 of hearts is wild on a normal turn and everyone scores leftovers', () => {
@@ -352,15 +359,16 @@ test('final 2 and final counter 2 force the full penalty before scoring without 
   }
 });
 
-test('final Ace of Spades and final counter Ace force exactly five before scoring', () => {
+test('final Ace of Spades and final counter Ace settle the accumulated penalty before scoring', () => {
   for (const ace of [c('A', 'spades'), c('A', 'hearts'), c('A', 'diamonds'), c('A', 'clubs')]) {
     const s = setup({ hands: [[ace], [c('2', 'clubs')]], top: c('9', 'spades'),
       extra: { pendingDraw: ace.id === 'AS' ? 0 : 5, pendingType: ace.id === 'AS' ? null : 'ace' } });
-    s.drawPile = ['3', '4', '5', '6', '9'].map((rank) => c(rank, 'spades'));
+    const penalty = ace.id === 'AS' ? 5 : 10;
+    s.drawPile = createDeck().filter((card) => cardPoints(card) === 5 && !['9S'].includes(card.id)).slice(0, penalty);
     const n = E.playCard(frozen(s), { cardId: ace.id });
-    assert.equal(n.players[1].hand.length, 6);
-    assert.equal(n.roundResult.points.p1, 55);
-    assert.equal(n.players[1].score, 55);
+    assert.equal(n.players[1].hand.length, 1 + penalty);
+    assert.equal(n.roundResult.points.p1, 30 + penalty * 5);
+    assert.equal(n.players[1].score, 30 + penalty * 5);
     assert.equal(n.roundResult.winnerId, 'p0');
     assertReset(n);
   }
@@ -377,23 +385,29 @@ test('terminal penalty reshuffles before scoring and never draws the top discard
   assert.equal(n.players[1].hand.some((card) => card.id === '2H'), false);
 });
 
-test('Jack and 7H cannot bypass any penalty or skip in engine or highlighting', () => {
+test('7H ends pending penalties or skips while Jack remains restricted by its unchanged flag', () => {
   for (const extra of [{ pendingDraw: 4, pendingType: 'two' }, { pendingDraw: 5, pendingType: 'ace' }, { pendingSkip: true }]) {
     const s = frozen(setup({ hands: [[c('7', 'hearts'), c('J', 'clubs'), c('3', 'hearts')], [c('4', 'clubs')]], top: c('9', 'hearts'), extra }));
-    assert.deepEqual(getPlayableCards(s, 0), []);
-    for (const cardId of ['7H', 'JC', '3H']) {
+    assert.deepEqual(getPlayableCards(s, 0).map((card) => card.id), ['7H']);
+    const ended = E.playCard(s, { cardId: '7H' });
+    assert.equal(ended.phase, 'roundOver');
+    assert.equal(ended.roundResult.reason, 'SEVEN_OF_HEARTS');
+    assert.deepEqual(ended.roundResult.points, { p0: 35, p1: 5 });
+    assert.equal(ended.players[1].hand.length, 1, '7H ends the effect without taking penalty cards');
+    assertReset(ended);
+    for (const cardId of ['JC', '3H']) {
       const n = E.playCard(s, { cardId, chosenSuit: 'clubs' });
       assert.deepEqual(n, { ...s, lastEvent: { type: 'INVALID', reason: 'ILLEGAL_CARD' } });
     }
   }
 });
 
-test('all Aces including Ace of Spades counter an Ace penalty at a fixed five', () => {
+test('all Aces including Ace of Spades add five when countering an Ace penalty', () => {
   for (const suit of SUITS) {
     const s = setup({ hands: [[c('A', suit), c('3', 'clubs')], [c('4', 'clubs')]], top: c('A', 'spades'),
       extra: { pendingDraw: 5, pendingType: 'ace' } });
     const n = E.playCard(s, { cardId: c('A', suit).id });
-    assert.equal(n.pendingDraw, 5);
+    assert.equal(n.pendingDraw, 10);
     assert.equal(n.pendingType, 'ace');
     assert.equal(n.lastEvent.type, 'PLAY');
   }
@@ -502,7 +516,7 @@ test('malformed-state: nextActive returns minus one when no valid active seat ex
   }
 });
 
-test('malformed-state: unknown pending types reject every card in rules, highlighting and engine', () => {
+test('malformed-state: unknown pending types reject ordinary cards but cannot block 7H', () => {
   for (const extra of [{ pendingType: null }, {}, { pendingType: 'unknown' }, { pendingType: '' },
     { pendingType: 2 }, { pendingType: {} }]) {
     const deck = createDeck();
@@ -512,9 +526,9 @@ test('malformed-state: unknown pending types reject every card in rules, highlig
     s.drawPile = [];
     const before = JSON.stringify(s);
     frozen(s);
-    for (const card of deck) assert.equal(R.isLegalPlay(s, card), false, `type=${JSON.stringify(extra)} card=${card.id}`);
-    assert.deepEqual(getPlayableCards(s, 0), []);
-    for (const card of s.players[0].hand) {
+    for (const card of deck) assert.equal(R.isLegalPlay(s, card), card.id === '7H', `type=${JSON.stringify(extra)} card=${card.id}`);
+    assert.deepEqual(getPlayableCards(s, 0).map((card) => card.id), ['7H']);
+    for (const card of s.players[0].hand.filter((card) => card.id !== '7H')) {
       assert.deepEqual(E.playCard(s, { cardId: card.id, chosenSuit: 'clubs' }),
         { ...s, lastEvent: { type: 'INVALID', reason: 'ILLEGAL_CARD' } }, `type=${JSON.stringify(extra)} card=${card.id}`);
     }
@@ -593,7 +607,7 @@ for (const enabled of [false, true]) {
       const next = E.playCard(state, { cardId: 'JC', chosenSuit: 'diamonds' });
       if (!enabled) assert.deepEqual(next, { ...state, lastEvent: { type: 'INVALID', reason: 'ILLEGAL_CARD' } });
       else {
-        assert.equal(E.playCard(state, { cardId: 'JC' }).lastEvent.reason, 'JACK_NEEDS_SUIT');
+        assert.equal(E.playCard(state, { cardId: 'JC' }).lastEvent.reason, 'JACK_NEEDS_DEMAND');
         assert.deepEqual([next.pendingDraw, next.pendingType, next.pendingSkip], [0, null, false]);
         assert.equal(next.chosenSuit, 'diamonds');
         assert.equal(next.currentPlayer, 1);
@@ -646,10 +660,10 @@ for (const enabled of [false, true]) {
       [c('2', 'hearts'), {}, 2],
       [c('2', 'hearts'), { pendingDraw: 4, pendingType: 'two' }, 6],
       [c('A', 'spades'), {}, 5],
-      [c('A', 'clubs'), { pendingDraw: 5, pendingType: 'ace' }, 5],
+      [c('A', 'clubs'), { pendingDraw: 5, pendingType: 'ace' }, 10],
     ]) {
       const state = setup({ hands: [[card], [c('2', 'clubs')], [c('4', 'clubs')]], top: c('9', card.suit), extra });
-      state.drawPile = ['3', '4', '5', '6', '7', '9'].map((rank) => c(rank, 'spades'));
+      state.drawPile = createDeck().filter((card) => cardPoints(card) === 5 && !['4C', '9C'].includes(card.id)).slice(0, penalty);
       const before = JSON.stringify(state);
       const next = E.playCard(frozen(state), { cardId: card.id });
       assert.equal(next.players[1].hand.length, 1 + (enabled ? penalty : 0));
@@ -713,3 +727,68 @@ test('combined flags: a final Jack cancels penalties and a cancelling final 8 ne
   assert.equal(cancelled.roundResult.skippedId, undefined);
   assertReset(cancelled);
 }));
+
+test('all 13 Jack values and four suits are exclusive valid demands and persist across draws', () => {
+  for (const rank of RANKS) {
+    const state = frozen(setup({ hands: [[c('J', 'clubs'), c('3', 'hearts')], [c(rank, 'diamonds'), c(rank === '4' ? '5' : '4', 'clubs')]], top: c('9', 'hearts') }));
+    const called = E.playCard(state, { cardId: 'JC', chosenRank: rank });
+    assert.equal(called.chosenRank, rank);
+    assert.equal(called.chosenSuit, null);
+    assert.equal(called.lastEvent.chosenRank, rank);
+    assert.equal(R.isLegalPlay(called, c(rank, 'spades')), true);
+    const other = rank === '4' ? '5' : '4';
+    assert.equal(R.isLegalPlay(called, c(other, 'clubs')), false, 'Jack discard suit must not override demanded value');
+    assert.equal(E.drawCard(called).chosenRank, rank);
+  }
+  for (const suit of SUITS) {
+    const state = frozen(setup({ hands: [[c('J', 'clubs'), c('3', 'hearts')], [c('4', 'diamonds')]], top: c('9', 'hearts') }));
+    const called = E.playCard(state, { cardId: 'JC', chosenSuit: suit });
+    assert.equal(called.chosenSuit, suit);
+    assert.equal(called.chosenRank, null);
+  }
+  const state = frozen(setup({ hands: [[c('J', 'clubs'), c('3', 'hearts')], [c('4', 'diamonds')]], top: c('9', 'hearts') }));
+  for (const demand of [{}, { chosenSuit: null, chosenRank: null }, { chosenRank: '' }, { chosenSuit: '' }, { chosenRank: 7 }, { chosenRank: '5', chosenSuit: 'hearts' }]) {
+    assert.deepEqual(E.playCard(state, { cardId: 'JC', ...demand }), { ...state, lastEvent: { type: 'INVALID', reason: 'JACK_NEEDS_DEMAND' } });
+  }
+});
+
+test('a Jack replaces the prior demand and a rank-matching ordinary card clears both fields', () => {
+  const state = frozen(setup({ hands: [[c('J', 'clubs'), c('3', 'hearts')], [c('J', 'spades'), c('5', 'diamonds')]], top: c('9', 'hearts') }));
+  const suit = E.playCard(state, { cardId: 'JC', chosenSuit: 'hearts' });
+  const rank = E.playCard(suit, { cardId: 'JS', chosenRank: '3' });
+  assert.equal(rank.chosenSuit, null);
+  assert.equal(rank.chosenRank, '3');
+  const done = E.playCard(rank, { cardId: '3H' });
+  assert.equal(done.chosenSuit, null);
+  assert.equal(done.chosenRank, null);
+  assertReset(done);
+});
+
+test('four Aces accumulate 5, 10, 15 and 20 before the next player draws the total', () => {
+  let state = setup({ hands: [[c('A', 'spades'), c('3', 'clubs')], [c('A', 'hearts'), c('4', 'clubs')], [c('A', 'diamonds'), c('5', 'clubs')], [c('A', 'clubs'), c('6', 'clubs')]], top: c('9', 'spades') });
+  state.drawPile = createDeck().filter((card) => ![...state.players.flatMap((p) => p.hand), ...state.discardPile].some((used) => used.id === card.id));
+  for (const [index, id] of ['AS', 'AH', 'AD', 'AC'].entries()) {
+    state = E.playCard(frozen(state), { cardId: id });
+    assert.equal(state.pendingDraw, (index + 1) * 5);
+    assert.equal(state.pendingType, 'ace');
+  }
+  const next = E.drawCard(frozen(state));
+  assert.equal(next.lastEvent.count, 20);
+  assert.equal(next.players[0].hand.length, 21);
+  assert.equal(next.currentPlayer, 1);
+  assert.equal(next.pendingDraw, 0);
+});
+
+test('7H overrides suit/value demands and every pending effect without applying outstanding draws', () => {
+  for (const extra of [{ chosenRank: 'A' }, { chosenSuit: 'clubs' }, { pendingDraw: 20, pendingType: 'ace', chosenRank: 'Q' }, { pendingDraw: 8, pendingType: 'two' }, { pendingSkip: true }]) {
+    const state = frozen(setup({ hands: [[c('7', 'hearts'), c('A', 'clubs')], [c('4', 'clubs')]], top: c('9', 'spades'), extra }));
+    assert.equal(R.isLegalPlay(state, c('7', 'hearts')), true);
+    const ended = E.playCard(state, { cardId: '7H' });
+    assert.equal(ended.roundResult.reason, 'SEVEN_OF_HEARTS');
+    assert.deepEqual(ended.roundResult.points, { p0: 20, p1: 5 });
+    assert.equal(ended.players[1].hand.length, 1);
+    assertReset(ended);
+    assertReset(E.nextRound(ended, seeded(4)));
+    assertReset(E.restartGame(ended, seeded(4)));
+  }
+});

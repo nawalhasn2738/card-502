@@ -232,9 +232,9 @@ export default function Game() {
     else onTapCard(card);
   }, [myTurn, playableIds, playCard, onTapCard]);
 
-  const pickSuit = (suit) => {
+  const pickDemand = (demand) => {
     if (!jackCard) return;
-    if (send({ type: 'PLAY_CARD', cardId: jackCard.id, chosenSuit: suit })) {
+    if (send({ type: 'PLAY_CARD', cardId: jackCard.id, ...demand })) {
       setJackCard(null);
       setSelectedId(null);
     }
@@ -449,7 +449,7 @@ export default function Game() {
           />
         )}
 
-        <SuitPicker jack={jackCard} hand={human.hand} onPick={pickSuit} onCancel={() => setJackCard(null)} />
+        <SuitPicker jack={jackCard} hand={human.hand} onPick={pickDemand} onCancel={() => setJackCard(null)} />
 
         <Sheet visible={menu === 'menu'} onClose={() => setMenu(null)} title="Paused" subtitle={`Round ${state.round} · your game is kept if you leave`}>
           <View style={styles.menuList}>

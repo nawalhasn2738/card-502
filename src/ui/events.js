@@ -2,13 +2,13 @@
 // Read-only: everything here describes state produced by the engine.
 import { SUIT_NAME, SUIT_SYMBOL, shortLabel } from './cards';
 import { findPlayer } from './players';
-import { topCard } from '../logic/rules';
+import { topCard, getPlayableCards } from '../logic/rules';
 
 const who = (state, id, humanId) => (id === humanId ? 'You' : findPlayer(state, id)?.name ?? 'Someone');
 
 const INVALID_TEXT = {
   ILLEGAL_CARD: 'That card can’t be played right now',
-  JACK_NEEDS_SUIT: 'Pick a suit for your Jack',
+  JACK_NEEDS_DEMAND: 'Pick exactly one suit or value for your Jack',
   SKIP_PENDING: 'Play an 8 or accept the skip',
   NOTHING_TO_PASS: 'There is no skip to accept',
   CARD_NOT_IN_HAND: 'That card is no longer in your hand',
@@ -26,10 +26,11 @@ export function describeEvent(event, state, humanId) {
         const skipped = event.skippedId === humanId ? 'you' : who(state, event.skippedId, humanId);
         return { text: `${name} skipped ${skipped}`, tone: 'blue', card: c };
       }
-      if (c.rank === 'J') return { text: `${name} called ${SUIT_SYMBOL[event.chosenSuit]} ${SUIT_NAME[event.chosenSuit]}`, tone: 'gold', card: c };
+      if (c.rank === 'J') return { text: event.chosenRank ? `${name} called value ${event.chosenRank}`
+        : `${name} called ${SUIT_SYMBOL[event.chosenSuit]} ${SUIT_NAME[event.chosenSuit]}`, tone: 'gold', card: c };
       if (c.rank === '2') return { text: `${name} played ${shortLabel(c)} · penalty now +${state.pendingDraw}`, tone: 'red', card: c };
       if (c.rank === 'A' && state.pendingType === 'ace') {
-        return { text: `${name} ${c.suit === 'spades' ? 'played the Ace of Spades · +5' : 'passed the +5 on'}`, tone: 'red', card: c };
+        return { text: `${name} played ${shortLabel(c)} · penalty now +${state.pendingDraw}`, tone: 'red', card: c };
       }
       if (c.rank === '8' && state.pendingSkip) return { text: `${name} played an 8 · counter or be skipped`, tone: 'blue', card: c };
       if (event.playerId === humanId) return null; // your own plain plays are obvious
@@ -61,16 +62,19 @@ export function describeEvent(event, state, humanId) {
 // What the human may do right now, in one line.
 export function turnHint(state, playableCount) {
   const top = topCard(state);
-  if (state.pendingDraw > 0 && state.pendingType === 'two') {
-    return playableCount ? `Stack a 2, or take ${state.pendingDraw} cards` : `No 2 to stack · take ${state.pendingDraw} cards`;
-  }
-  if (state.pendingDraw > 0 && state.pendingType === 'ace') {
-    return playableCount ? 'Pass it on with an Ace, or take 5 cards' : 'No Ace to pass it on · take 5 cards';
-  }
-  if (state.pendingSkip) {
-    return playableCount ? 'Counter with an 8, or accept the skip' : 'No 8 to counter · accept the skip';
+  if (state.pendingDraw > 0 || state.pendingSkip) {
+    const legal = getPlayableCards(state, state.currentPlayer);
+    const options = [];
+    if (legal.some((c) => c.rank === '2')) options.push('Stack a 2');
+    if (legal.some((c) => c.rank === 'A')) options.push('Stack an Ace');
+    if (legal.some((c) => c.rank === '8')) options.push('Counter with an 8');
+    if (legal.some((c) => c.rank === 'J')) options.push('Play a Jack');
+    if (legal.some((c) => c.id === '7H')) options.push('End with 7♥');
+    const fallback = state.pendingSkip ? 'accept the skip' : `take ${state.pendingDraw} cards`;
+    return options.length ? `${options.join(', ')}, or ${fallback}` : fallback[0].toUpperCase() + fallback.slice(1);
   }
   if (!playableCount) return 'Nothing matches · draw a card';
   if (state.chosenSuit) return `Play a ${SUIT_SYMBOL[state.chosenSuit]}, a Jack or the 7♥ · or draw`;
+  if (state.chosenRank) return `Play value ${state.chosenRank}, a Jack or the 7♥ · or draw`;
   return `Match ${SUIT_SYMBOL[top?.suit] ?? ''} or ${top?.rank ?? ''} · or draw`;
 }

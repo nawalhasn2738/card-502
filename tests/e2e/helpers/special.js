@@ -59,7 +59,7 @@ async function play(page, id, suit) {
     // prove the option is stable, then pause before the move starts a bot timer.
     await page.clock.resume();
     await openJackLive(page, id);
-    const option = H.button(page, `Call ${suit[0].toUpperCase() + suit.slice(1)}`);
+    const option = H.button(page, typeof suit === 'object' ? `Call value ${suit.chosenRank}` : `Call ${suit[0].toUpperCase() + suit.slice(1)}`);
     await option.click({ trial: true });
     // No bot is scheduled until a suit is chosen. A roomy future checkpoint
     // avoids racing a near-now pause against host/renderer IPC latency.
@@ -103,7 +103,7 @@ async function restart(page) {
   expect(after.state.players.every((p) => p.hand.length === 7 && p.score === 0 && !p.eliminated)).toBe(true);
   expect([after.state.pendingDraw, after.state.pendingType, after.state.pendingSkip, after.state.chosenSuit, after.state.roundResult]).toEqual([0, null, false, null, null]);
   await expect(H.button(page, 'Play')).toBeDisabled();
-  await expect(page.getByText('Call a suit', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Call a suit or value', { exact: true })).toHaveCount(0);
   return after;
 }
 module.exports = { ...H, fixture, load, card, openJackLive, play, action, bot, restart };

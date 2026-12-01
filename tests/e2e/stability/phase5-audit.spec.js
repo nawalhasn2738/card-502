@@ -34,7 +34,8 @@ for (const [width, height] of viewports) test(`visual audit ${width}x${height}: 
       'setup-validation': ['Deal the cards'], 'setup-reduced-height': ['Your name', 'Deal the cards'],
       'game-six-players': ['Draw', 'Play', 'Game menu'], 'game-selected-card': ['Draw', 'Play 6\u2660'],
       pause: ['Resume', 'Restart game', 'Return to Home'], 'restart-confirmation': ['Restart', 'Cancel'],
-      'jack-suit-selector': ['Call Spades', 'Call Hearts', 'Call Clubs', 'Call Diamonds', 'Keep my Jack'],
+      'jack-suit-selector': ['Call Spades', 'Call Hearts'],
+      'jack-value-selector': ['Call value K', 'Keep my Jack'],
       'round-end-six-players': ['Next Round', 'See round results'],
       results: ['Next Round'], 'game-over': ['Play again', 'Home', 'Players'] })[name] || [];
     for (const label of essential) {
@@ -82,8 +83,11 @@ for (const [width, height] of viewports) test(`visual audit ${width}x${height}: 
   await S.openJackLive(page);
   await S.button(page, 'Call Hearts').click({ trial: true });
   await capture('jack-suit-selector');
+  await S.button(page, 'Call value K').scrollIntoViewIfNeeded();
+  await S.button(page, 'Keep my Jack').scrollIntoViewIfNeeded();
+  await capture('jack-value-selector');
   await S.button(page, 'Keep my Jack').click();
-  await expect(page.getByText('Call a suit', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Call a suit or value', { exact: true })).toHaveCount(0);
   await S.freeze(page);
   await S.play(page, '7H');
   await capture('round-end-six-players');

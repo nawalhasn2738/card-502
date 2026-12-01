@@ -137,7 +137,7 @@ test('Restart resets games and Next Round only advances roundOver', () => {
       assert.equal(next.chosenSuit, null);
       assert.equal(next.pendingType, null);
       assert.equal(next.pendingSkip, false);
-      assert.equal('chosenRank' in next, false);
+      assert.equal(next.chosenRank, null);
       assert.equal('drawnCardId' in next, false);
       assert.equal(next.roundResult, null);
       if (type === 'RESTART' || phase === 'gameOver') {
@@ -271,15 +271,18 @@ test('context dispatch supplies missing snapshots and preserves explicit stale s
   assert.equal(gameReducer(state, queue.shift()).lastEvent.reason, 'INVALID_ACTION');
 });
 
-test('reducer rejects obsolete rank buttons and accepts a suit demand', () => {
+test('reducer forwards either Jack demand and rejects both demands together', () => {
   const state = fresh();
   state.players[0].hand = [c('J', 'clubs'), c('3', 'hearts')];
-  const bad = gameReducer(state, { type: 'PLAY_CARD', cardId: 'J-clubs', chosenRank: 'A' });
-  assert.equal(bad.lastEvent.reason, 'JACK_NEEDS_SUIT');
+  const bad = gameReducer(state, { type: 'PLAY_CARD', cardId: 'J-clubs', chosenRank: 'A', chosenSuit: 'hearts' });
+  assert.equal(bad.lastEvent.reason, 'JACK_NEEDS_DEMAND');
   assert.deepEqual(bad.players, state.players);
   const good = gameReducer(state, { type: 'PLAY_CARD', cardId: 'J-clubs', chosenSuit: 'hearts' });
   assert.equal(good.chosenSuit, 'hearts');
-  assert.equal('chosenRank' in good, false);
+  assert.equal(good.chosenRank, null);
+  const rank = gameReducer(state, { type: 'PLAY_CARD', cardId: 'J-clubs', chosenRank: 'A' });
+  assert.equal(rank.chosenRank, 'A');
+  assert.equal(rank.chosenSuit, null);
 });
 
 test('bot scheduling ignores an eliminated current player and missing seats', () => {

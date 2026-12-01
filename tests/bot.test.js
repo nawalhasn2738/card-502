@@ -93,7 +93,9 @@ test('500 seeded full bot games finish within 20000 moves with legal actions and
           const card = getPlayableCards(state, state.currentPlayer).find((entry) => entry.id === action.cardId);
           assert.ok(card, 'bot selected an illegal card');
           // Independent reference constraints, not just the shared rules helper.
-          if (previous.pendingDraw > 0) {
+          if (card.id === '7H') {
+            assert.equal(card.rank, '7'); // An immediate round end overrides pending effects.
+          } else if (previous.pendingDraw > 0) {
             assert.equal(card.rank, previous.pendingType === 'two' ? '2' : 'A');
           } else if (previous.pendingSkip) assert.equal(card.rank, '8');
           if (card.rank === 'J') {
@@ -113,7 +115,10 @@ test('500 seeded full bot games finish within 20000 moves with legal actions and
         const allCards = [...state.drawPile, ...state.discardPile, ...state.players.flatMap((p) => p.hand)];
         assert.equal(allCards.length, 52, 'card conservation');
         assert.equal(new Set(allCards.map((card) => card.id)).size, 52, 'unique cards');
-        if (state.pendingType === 'ace') assert.equal(state.pendingDraw, 5, 'Aces never stack');
+        if (state.pendingType === 'ace') {
+          assert.ok(state.pendingDraw >= 5 && state.pendingDraw % 5 === 0, 'Ace penalties stack in fives');
+          if (action.type === 'PLAY_CARD') assert.equal(state.pendingDraw, previous.pendingDraw + 5);
+        }
         if (state.lastEvent.type === 'ROUND_END') {
           const finisher = previous.players[previous.currentPlayer];
           assert.equal(state.roundResult.winnerId, finisher.id);
@@ -131,7 +136,7 @@ test('500 seeded full bot games finish within 20000 moves with legal actions and
           }
           const played = finisher.hand.find((card) => card.id === action.cardId);
           const penalty = played.rank === '2' ? previous.pendingDraw + 2
-            : played.rank === 'A' && (played.suit === 'spades' || previous.pendingType === 'ace') ? 5 : 0;
+            : played.rank === 'A' && (played.suit === 'spades' || previous.pendingType === 'ace') ? previous.pendingDraw + 5 : 0;
           if (finisher.hand.length === 1 && penalty) {
             let victim = (previous.currentPlayer + 1) % previous.players.length;
             while (previous.players[victim].eliminated) victim = (victim + 1) % previous.players.length;
@@ -158,13 +163,13 @@ test('500 seeded full bot games finish within 20000 moves with legal actions and
   }
 });
 
-test('bot never selects Jack or 7H to cancel a draw penalty or skip', () => {
+test('bot may end pending effects with 7H but cannot bypass them with Jack by default', () => {
   for (const extra of [{ pendingDraw: 4, pendingType: 'two' }, { pendingDraw: 5, pendingType: 'ace' }, { pendingSkip: true }]) {
     // Small leftovers used to make 7H attractive even under the bot threshold.
     const seven = setup([c('7', 'hearts'), c('3', 'clubs')], extra);
     const jack = setup([c('J', 'hearts'), c('3', 'clubs')], extra);
     const expected = { type: extra.pendingSkip ? 'PASS' : 'DRAW' };
-    assert.deepEqual(chooseBotMove(seven), expected);
+    assert.deepEqual(chooseBotMove(seven), play('7-hearts'));
     assert.deepEqual(chooseBotMove(jack), expected);
   }
 });

@@ -38,15 +38,20 @@ Physical-phone startup and live Firebase connectivity still require verification
 - Standard 52-card deck, 2–6 total players, seven cards per active player.
 - Match the discard by suit or rank. Drawing one card always ends the turn,
   even if the drawn card is playable; drawing is allowed when a play is available.
-- Twos stack draw penalties by two. Ace of Spades starts a fixed five-card
-  penalty; any Ace can pass it on without increasing it. Other Aces have no
+- Twos stack draw penalties by two. Ace of Spades adds five cards to an Ace
+  penalty; every counter-Ace adds another five (5, 10, 15, 20...). Other Aces have no
   standalone attack.
 - Eights skip the next active player, who may counter with an eight or accept
   the skip without drawing. Play stays clockwise; there is no reverse card.
-- Jacks are wild and require an explicit suit choice, never a rank demand.
+- Jacks are wild and require exactly one valid suit or value (rank) demand.
+  The picker offers four suits and a horizontally scrollable row of all 13 values.
+  A demand persists through drawing and is cleared by the next non-Jack play;
+  another Jack replaces it. Both/neither demand is rejected with `JACK_NEEDS_DEMAND`.
 - Pending penalties take priority: only the corresponding two, Ace, or eight
-  can respond. Jacks and 7 of Hearts cannot bypass a pending penalty.
-- The 7 of Hearts is wild on a normal turn and ends the round immediately.
+  can counter. Jacks remain restricted by the existing `jackPlayableOnPenalty`
+  flag. The 7 of Hearts overrides pending draws/skips and suit/value demands.
+- The 7 of Hearts is always playable and ends the round immediately, cancelling
+  any unresolved penalty or skip without drawing the outstanding cards.
   Its player's remaining cards still score, and the round winner is protected
   from elimination for that round.
 - Emptying a hand also ends the round. Final-card draw penalties are resolved
@@ -117,9 +122,8 @@ automatically when the bots finish. View game history opens the existing History
 screen after the save attempt settles; a failed save is explicitly reported.
 No early elimination or artificial winner is introduced.
 
-Direct `/debug` access redirects Home in production. The temporary debug UI still
-contains legacy Jack rank-demand buttons, which correctly return
-`INVALID/JACK_NEEDS_SUIT`; use its suit buttons instead.
+Direct `/debug` access redirects Home in production. The development debug UI
+has suit and rank buttons; the real game uses the Jack demand picker sheet.
 
 ## Architecture and state safety
 
@@ -274,8 +278,8 @@ For the rest of the physical-phone acceptance test:
 2. Reject blank/whitespace names; trim a valid name and test 1–5 bots. Expect
    seven cards per active player, correct names/seats, and working Continue.
 3. Complete multiple rounds and a full game. Check suit/rank matches, turn-ending
-   draws, stacking twos, fixed-five Ace passing, eight counters/acceptance, Jack
-   suit selection, and immediate 7 of Hearts completion against the rules above.
+   draws, stacking twos and Aces, eight counters/acceptance, Jack suit/value
+   selection, and 7 of Hearts completion during ordinary turns and pending effects.
 4. Compare leftover-card points, final-card penalties, cumulative totals,
    elimination/protected winners and next-round starters. Expect the displayed
    results to match; eliminated seats must stop receiving turns.
@@ -295,7 +299,7 @@ npm run typecheck
 npm run lint
 ```
 
-The current suite has **104 passing tests**: 46 engine, 10 bot, 27 state/reducer,
+The current suite has **108 passing tests**: 50 engine, 10 bot, 27 state/reducer,
 11 history-record, 4 Firebase-configuration, 3 native-overlay, and 3 spectator
 scheduler tests. It includes **500 seeded full bot games** across
 2–6 players, with a 20,000-move limit per game. Checks include legal actions,
@@ -354,11 +358,21 @@ for the original audits. Generated reports/screenshots are ignored and are not
 included in a fresh clone. Browser tests are not native phone tests, and an Expo
 JavaScript/Hermes export is not an Android APK or iOS IPA build.
 
-### Latest integration verification — 1 December 2026
+### Rule alignment verification — 1 December 2026
 
-- `npm run test:logic`: 104 passed, including both settings of every rule flag
+- `npm run test:logic`: 108 passed, including suit/value demand validation and
+  reset/persistence, stacked Ace penalties, 7H overriding pending effects,
+  both settings of every rule flag
   and 500 seeded bot-game simulations. Typecheck passed; lint reported no errors
   and 43 existing warnings.
+- The optional focused browser run encountered an app-load timeout and existing
+  virtual-clock timing failures. Its Ace assertion was corrected to match the
+  displayed `Take 20 cards` text. A live-clock picker rerun was blocked by the
+  test server's 180-second readiness timeout. The full updated browser suite
+  and physical-phone behavior are not verified.
+
+### Earlier integration verification — 1 December 2026
+
 - Focused browser checks verified a real seeded four-round game through Results,
   Game Over and replay, plus completion controls at two phone sizes. Six
   spectator/champion checks verified automatic bot-only rounds, pause/resume,

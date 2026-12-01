@@ -58,6 +58,9 @@ export function StatusBanner({ state, targetName, targetIsYou }) {
         <Text style={[styles.bannerText, { color: TONES.gold.fg }]}>Suit called · follow {SUIT_SYMBOL[state.chosenSuit]}</Text>
       </>
     );
+  } else if (state.chosenRank) {
+    tone = 'gold';
+    content = <Text style={[styles.bannerText, { color: TONES.gold.fg }]}>Value called · follow {state.chosenRank}</Text>;
   } else {
     const top = state.discardPile[state.discardPile.length - 1];
     content = (
@@ -66,7 +69,7 @@ export function StatusBanner({ state, targetName, targetIsYou }) {
       </Text>
     );
   }
-  const key = `${tone}-${state.pendingDraw}-${state.pendingSkip}-${state.chosenSuit}`;
+  const key = `${tone}-${state.pendingDraw}-${state.pendingSkip}-${state.chosenSuit}-${state.chosenRank}`;
   return (
     <Pulse active={tone === 'red' && targetIsYou}>
       <Animated.View key={key} entering={ZoomIn.springify().damping(14)} exiting={FadeOut.duration(120)}

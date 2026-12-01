@@ -1,9 +1,9 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInUp, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import Sheet from './Sheet';
 import SuitIcon from './SuitIcon';
 import PlayingCard from './PlayingCard';
-import { SUITS } from '../logic/constants';
+import { SUITS, RANKS } from '../logic/constants';
 import { SUIT_NAME, suitCounts } from '../ui/cards';
 import { haptic } from '../ui/haptics';
 import { colors, fonts, radius } from '../ui/theme';
@@ -33,13 +33,12 @@ function SuitOption({ suit, count, best, onPick, index }) {
   );
 }
 
-// Lets the player name a suit after choosing a Jack. Shows how many of each
-// suit they still hold to make the choice easy.
+// Choosing one button submits exactly one demand: a suit or a value.
 export default function SuitPicker({ jack, hand, onPick, onCancel }) {
   const counts = jack ? suitCounts(hand, jack.id) : {};
   const max = Math.max(0, ...Object.values(counts));
   return (
-    <Sheet visible={!!jack} onClose={onCancel} title="Call a suit" subtitle="The next player must follow it">
+    <Sheet visible={!!jack} onClose={onCancel} title="Call a suit or value" subtitle="Choose one demand for the next player">
       {jack && (
         <View style={styles.jackRow}>
           <PlayingCard card={jack} width={58} style={{ transform: [{ rotate: '-6deg' }] }} />
@@ -48,9 +47,19 @@ export default function SuitPicker({ jack, hand, onPick, onCancel }) {
       <View style={styles.grid}>
         {SUITS.map((suit, i) => (
           <SuitOption key={suit} suit={suit} index={i} count={counts[suit] ?? 0}
-            best={max > 0 && counts[suit] === max} onPick={onPick} />
+            best={max > 0 && counts[suit] === max} onPick={(chosenSuit) => onPick({ chosenSuit })} />
         ))}
       </View>
+      <Text style={styles.valuesLabel}>Or call a value</Text>
+      <ScrollView horizontal nestedScrollEnabled accessibilityLabel="Card values"
+        showsHorizontalScrollIndicator contentContainerStyle={styles.valuesRow} style={styles.valuesScroll}>
+        {RANKS.map((rank) => (
+          <Pressable key={rank} accessibilityRole="button" accessibilityLabel={`Call value ${rank}`}
+            style={styles.valueButton} onPress={() => { haptic.medium(); onPick({ chosenRank: rank }); }}>
+            <Text style={styles.valueText}>{rank}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
       <Pressable onPress={onCancel} style={styles.cancel} accessibilityRole="button">
         <Text style={styles.cancelText}>Keep my Jack</Text>
       </Pressable>
@@ -59,6 +68,12 @@ export default function SuitPicker({ jack, hand, onPick, onCancel }) {
 }
 
 const styles = StyleSheet.create({
+  valuesLabel: { fontFamily: fonts.semibold, color: colors.textSoft, fontSize: 14, marginTop: 18, marginBottom: 10 },
+  valuesScroll: { flexGrow: 0, width: '100%' },
+  valuesRow: { gap: 8, paddingBottom: 8 },
+  valueButton: { minWidth: 48, height: 48, paddingHorizontal: 10, borderRadius: radius.md,
+    alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.goldDeep, backgroundColor: colors.glass },
+  valueText: { fontFamily: fonts.bold, fontSize: 18, color: colors.gold },
   jackRow: { alignItems: 'center', marginVertical: 10 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12, marginTop: 4 },
   optionWrap: { width: '48.5%' },

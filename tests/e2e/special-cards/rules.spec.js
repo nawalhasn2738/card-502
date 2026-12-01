@@ -27,17 +27,18 @@ test('2s stack across four players to eight; human draws the full total and lose
   expect([taken.state.pendingDraw, taken.state.pendingType, taken.state.currentPlayer]).toEqual([0, null, 1]);
   await S.visibleState(page, taken.state);
 });
-test('Ace of Spades and all three other Aces pass a fixed five, never twenty', async ({ page }) => {
+test('Ace of Spades and all three counter Aces stack to twenty before the draw', async ({ page }) => {
   const initial = await S.load(page, { hands: [['AS', '9C'], ['AH', '6D'], ['AD', '4C'], ['AC', '3H']] });
   let next = await S.play(page, 'AS');
   expect([next.state.pendingDraw, next.state.pendingType]).toEqual([5, 'ace']);
-  for (const [seat, id] of [[2, 'AH'], [3, 'AD'], [0, 'AC']]) {
+  for (const [seat, id, total] of [[2, 'AH', 10], [3, 'AD', 15], [0, 'AC', 20]]) {
     next = await S.bot(page);
-    expect([next.state.pendingDraw, next.state.currentPlayer, S.R.topCard(next.state).id]).toEqual([5, seat, id]);
+    expect([next.state.pendingDraw, next.state.currentPlayer, S.R.topCard(next.state).id]).toEqual([total, seat, id]);
   }
-  const taken = await S.action(page, 'Take 5');
-  expect(taken.state.players[0].hand).toHaveLength(6);
-  expect(taken.state.drawPile).toHaveLength(initial.state.drawPile.length - 5);
+  await expect(page.getByText('Take 20 cards', { exact: true })).toBeVisible();
+  const taken = await S.action(page, 'Take 20');
+  expect(taken.state.players[0].hand).toHaveLength(21);
+  expect(taken.state.drawPile).toHaveLength(initial.state.drawPile.length - 20);
   expect([taken.state.pendingDraw, taken.state.pendingType, taken.state.currentPlayer]).toEqual([0, null, 1]);
   await S.visibleState(page, taken.state);
 });
@@ -47,7 +48,7 @@ for (const kind of ['two', 'ace', 'skip']) {
       kind === 'ace' ? [['AH', '2C', 'JC', '7H', '8D', '9S'], ['3D', '4D']] : [['8D', '2C', 'AS', 'JC', '7H', '9S'], ['3D', '4D']];
     const initial = await S.load(page, { hands, top: kind === 'two' ? '2C' : kind === 'ace' ? 'AS' : '8C',
       effects: { pendingDraw: kind === 'two' ? 4 : kind === 'ace' ? 5 : 0, pendingType: kind === 'skip' ? null : kind, pendingSkip: kind === 'skip' } });
-    for (const id of hands[0].slice(1)) {
+    for (const id of hands[0].slice(1).filter((id) => id !== '7H')) {
       await S.tap(page, S.card(id), true);
       await page.clock.runFor(300);
       await expect(S.cardButton(page, S.card(id))).not.toHaveAttribute('aria-label', /selected/);
@@ -107,21 +108,21 @@ for (const suit of ['spades', 'hearts', 'diamonds', 'clubs']) {
     expect(next.state.players[0].hand).toHaveLength(initial.state.players[0].hand.length - 1);
     await expect(page.getByText(`Suit called \u00b7 follow ${S.symbols[suit]}`, { exact: true })).toBeVisible();
     await expect(S.button(page, `Call ${suit[0].toUpperCase() + suit.slice(1)}`)).toHaveCount(0);
-    expect('chosenRank' in next.state).toBe(false);
+    expect(next.state.chosenRank).toBeNull();
   });
 }
-test('Jack cancel, missing/invalid suit and legacy rank probes cannot bypass selection; rapid call plays once', async ({ page }) => {
+test('Jack cancel and invalid or ambiguous demands cannot bypass selection; rapid call plays once', async ({ page }) => {
   const initial = await S.load(page, { hands: [['JC', '6H', '4C'], ['3D', '5D']] }, false);
   for (const action of [{ type: 'PLAY_CARD', cardId: 'JC' }, { type: 'PLAY_CARD', cardId: 'JC', chosenSuit: 'rank' }, { type: 'PLAY_CARD', cardId: 'JC', chosenSuit: 'hearts', chosenRank: 'A' }]) {
     const before = await S.read(page);
     await page.evaluate((value) => window.__CARD502_TEST__.dispatch(value), action);
     const rejected = await S.changed(page, before.version);
-    expect(rejected.state.lastEvent.reason).toBe('JACK_NEEDS_SUIT');
+    expect(rejected.state.lastEvent.reason).toBe('JACK_NEEDS_DEMAND');
     expect(rejected.state.players).toEqual(initial.state.players);
   }
   const before = await S.openJackLive(page);
   await S.button(page, 'Keep my Jack').click();
-  await expect(page.getByText('Call a suit', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Call a suit or value', { exact: true })).toHaveCount(0);
   expect(await S.read(page)).toEqual(before);
   await S.openJackLive(page);
   const call = S.button(page, 'Call Hearts');
@@ -144,20 +145,20 @@ test('bot Jack names a suit without inventing a rank demand', async ({ page }) =
   await S.play(page, '6S');
   const next = await S.bot(page);
   expect([S.R.topCard(next.state).id, next.state.chosenSuit, next.state.currentPlayer]).toEqual(['JC', 'hearts', 0]);
-  expect('chosenRank' in next.state).toBe(false);
+  expect(next.state.chosenRank).toBeNull();
 });
 const terminalCases = [
   { id: '2S', top: '9S', penalty: 2, recipient: ['2D', '6H'], score: 460 },
   { id: 'AS', top: '9S', penalty: 5, recipient: ['AH', '6H'], score: 499 },
   { id: '2S', top: '2H', penalty: 6, recipient: ['2D', '6H'], score: 450, effects: { pendingDraw: 4, pendingType: 'two' } },
-  { id: 'AH', top: 'AS', penalty: 5, recipient: ['AD', '6H'], score: 499, effects: { pendingDraw: 5, pendingType: 'ace' } },
+  { id: 'AH', top: 'AS', penalty: 10, recipient: ['AD', '6H'], score: 499, effects: { pendingDraw: 5, pendingType: 'ace' } },
   { id: '8S', top: '9S', penalty: 0, recipient: ['8H', '6H'], score: 0 },
   { id: 'JC', top: '9S', penalty: 0, recipient: ['3D', '6H'], score: 0 },
   { id: '7H', top: '9S', penalty: 0, recipient: ['3D', '6H'], score: 0 },
 ];
 for (const spec of terminalCases) {
   test(`last ${spec.id}${spec.effects ? ' counter' : ''} ends round and resolves ${spec.penalty} cards before scoring`, async ({ page }) => {
-    const drawn = ['3D', '4D', '5D', '7D', '9D', '10D'].slice(0, spec.penalty);
+    const drawn = ['3D', '4D', '5D', '7D', '9D', '10D', '3C', '4C', '5C', '6C'].slice(0, spec.penalty);
     const initial = await S.load(page, { hands: [[spec.id], spec.recipient], top: spec.top, scores: [0, spec.score], drawTop: drawn, effects: spec.effects });
     const next = await S.play(page, spec.id, 'clubs');
     expect(next.state.phase).toBe(spec.penalty ? 'gameOver' : 'roundOver');
@@ -211,7 +212,7 @@ test('restart clears a cancelled Jack interaction', async ({ page }) => {
   await S.load(page, { hands: [['JC', '6H'], ['3D', '4D']] }, false);
   await S.openJackLive(page);
   await S.button(page, 'Keep my Jack').click();
-  await expect(page.getByText('Call a suit', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Call a suit or value', { exact: true })).toHaveCount(0);
   await S.button(page, 'Game menu').click();
   await S.button(page, 'Restart game').click();
   const before = await S.read(page);
@@ -221,7 +222,7 @@ test('restart clears a cancelled Jack interaction', async ({ page }) => {
   expect(next.state.players.every((p) => p.hand.length === 7 && p.score === 0)).toBe(true);
   expect(next.state.chosenSuit).toBeNull();
   await expect(S.button(page, 'Play')).toBeDisabled();
-  await expect(page.getByText('Call a suit', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Call a suit or value', { exact: true })).toHaveCount(0);
 });
 for (const [id, penalty] of [['2S', 2], ['AS', 5]]) {
   test(`bot without a counter draws ${penalty} for ${id}, despite holding Jack and 7H`, async ({ page }) => {
@@ -289,4 +290,40 @@ test('an ordinary Ace has no independent draw attack', async ({ page }) => {
   const next = await S.play(page, 'AH');
   expect([next.state.pendingDraw, next.state.pendingType, next.state.currentPlayer]).toEqual([0, null, 1]);
   expect(next.state.phase).toBe('playing');
+});
+
+test('Jack picker offers four suits and all thirteen values; rank demand persists through a draw and clears on fulfillment', async ({ page }) => {
+  await S.load(page, { hands: [['JC', '5S'], ['4D', '6D']], drawTop: ['3C'] }, false);
+  await S.openJackLive(page);
+  await expect(page.getByRole('button', { name: /^Call value / })).toHaveCount(13);
+  for (const suit of ['Spades', 'Hearts', 'Diamonds', 'Clubs']) await expect(S.button(page, `Call ${suit}`)).toBeVisible();
+  await expect(S.button(page, 'Call value K')).toHaveCount(1);
+  await S.button(page, 'Keep my Jack').click();
+  await S.playButton(page, S.card('JC')).click();
+  await S.button(page, 'Call value 5').click();
+  await expect.poll(async () => (await S.read(page)).state.chosenRank).toBe('5');
+  const called = await S.read(page);
+  expect([called.state.chosenSuit, called.state.chosenRank]).toEqual([null, '5']);
+  await expect(page.getByText('Value called · follow 5', { exact: true })).toBeVisible();
+  await expect.poll(async () => (await S.read(page)).state.currentPlayer).toBe(0);
+  const drawn = await S.read(page);
+  expect(drawn.state.players[1].hand.map((c) => c.id)).toEqual(['4D', '6D', '3C']);
+  expect(drawn.state.chosenRank).toBe('5');
+  await S.tap(page, S.card('5S'));
+  await S.playButton(page, S.card('5S')).click();
+  await expect.poll(async () => (await S.read(page)).state.phase).toBe('roundOver');
+  const fulfilled = await S.read(page);
+  expect([fulfilled.state.chosenSuit, fulfilled.state.chosenRank]).toEqual([null, null]);
+});
+
+for (const kind of ['two', 'ace', 'skip']) test(`7H ends a pending ${kind} through the real UI`, async ({ page }) => {
+  const before = await S.load(page, { hands: [['7H', '3D'], ['4C', '6D']], top: kind === 'skip' ? '8C' : kind === 'ace' ? 'AS' : '2C',
+    effects: { pendingDraw: kind === 'skip' ? 0 : kind === 'ace' ? 15 : 8, pendingType: kind === 'skip' ? null : kind, pendingSkip: kind === 'skip' } });
+  await expect(S.cardButton(page, S.card('7H'))).toHaveAttribute('aria-label', /playable/);
+  const ended = await S.play(page, '7H');
+  expect(ended.state.phase).toBe('roundOver');
+  expect(ended.state.roundResult).toMatchObject({ reason: 'SEVEN_OF_HEARTS', winnerId: 'p0', points: { p0: 5, p1: 10 } });
+  expect(ended.state.players[1].hand).toEqual(before.state.players[1].hand);
+  expect([ended.state.pendingDraw, ended.state.pendingType, ended.state.pendingSkip, ended.state.chosenSuit, ended.state.chosenRank]).toEqual([0, null, false, null, null]);
+  await expect(S.button(page, 'Next Round')).toBeVisible();
 });

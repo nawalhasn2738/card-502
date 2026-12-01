@@ -21,7 +21,9 @@ Cards are `{ id, rank, suit }`; IDs use rank plus uppercase suit initial, e.g.
 - `SUITS`: `['spades', 'hearts', 'diamonds', 'clubs']`.
 - `RANKS`: `['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']`.
 - `RULES`: `{ handSize: 7, minPlayers: 2, maxPlayers: 6, eliminationScore: 502,
-  twoPenalty: 2, aceOfSpadesPenalty: 5 }`.
+  twoPenalty: 2, aceOfSpadesPenalty: 5, goingOutAppliesPenalty: true,
+  jackPlayableOnPenalty: false, eightCancelPassesSkipOn: true,
+  drawRequiresNoPlayable: false, allCrossedTieBreak: 'roundEnder' }`.
 - `CARD_POINTS`: rank defaults. Use `cardPoints` for suit-specific overrides.
 
 | Cards | Points each |
@@ -57,6 +59,7 @@ const mockState = {
   pendingType: null,
   pendingSkip: true,
   chosenSuit: null,
+  chosenRank: null,
   roundResult: null,
   winnerId: null,
   lastEvent: {
@@ -71,10 +74,11 @@ const mockState = {
 - Piles are Card arrays; their **last element** is drawn or is the top discard.
 - `currentPlayer` and `roundStarter`: seat indices. `round` starts at 1.
 - `phase`: `playing`, `roundOver`, or `gameOver`.
-- `pendingDraw`: nonnegative number; 2s accumulate, Ace penalties stay at five.
+- `pendingDraw`: nonnegative number; 2s add two and each attacking or countering Ace adds five.
 - `pendingType`: `null`, `two`, or `ace`.
 - `pendingSkip`: boolean; the current player may counter with an 8 or accept.
 - `chosenSuit`: null or a suit demanded by a Jack.
+- `chosenRank`: null or a rank demanded by a Jack. At most one demand is non-null.
 - `winnerId`: null during play/roundOver; overall surviving player ID at gameOver.
 - `lastEvent`: null in the internal initial base, otherwise an event below.
 - `roundResult`: null during play, otherwise the following shape:
@@ -89,10 +93,9 @@ const roundResult = {
 };
 ```
 
-There is no drawn-card waiting field or rank-demand state. Round start/end
-clear `pendingDraw`, `pendingType`, `pendingSkip`, and `chosenSuit` to
-`0`, `null`, `false`, and `null`. They also discard obsolete rank-demand fields
-from legacy snapshots. Start clears the previous result and overall winner.
+There is no drawn-card waiting field. Round start/end clear `pendingDraw`,
+`pendingType`, `pendingSkip`, `chosenSuit`, and `chosenRank` to
+`0`, `null`, `false`, `null`, and `null`. Start clears the previous result and overall winner.
 End retains hands for inspection; next round empties eliminated players' hands.
 
 ## Exported logic functions
@@ -106,7 +109,7 @@ Seeded RNGs make shuffles, including terminal-penalty reshuffles, replayable.
 | --- | --- |
 | `createGame(playerConfigs, rng?)` | 2–6 `{ name: string, isBot? }` configurations. Assigns IDs, coerces bot flags, zeros scores and deals round 1. Names are trimmed. Human names must contain 1-14 characters after trimming; blank names return `NAME_REQUIRED`, overlong names return `NAME_TOO_LONG`. Invalid count/configurations return `INVALID_PLAYERS`, not an exception. |
 | `startRound(prev, rng?)` | Low-level initialization: clones a game, increments round, shuffles/deals, resets pending state and chooses the starter. Does not validate phase; normal callers use `nextRound`. No active players returns `NO_ACTIVE_PLAYERS`. Missing players returns `INVALID_STATE`. |
-| `playCard(state, action = {}, rng?)` | `action` contains `cardId` and optional `chosenSuit`. Plays current player's card, applies effects and may finish/scoring the round. A Jack requires a valid suit. Legacy rank demands are rejected, not executed. Uses RNG if a final penalty requires reshuffling. |
+| `playCard(state, action = {}, rng?)` | `action` contains `cardId` and optional `chosenSuit` or `chosenRank`. A Jack requires exactly one valid demand; both/neither is `JACK_NEEDS_DEMAND`. Non-Jack plays clear both demands. Applies effects and may score/end the round. Uses RNG if a final penalty requires reshuffling. |
 | `drawCard(state, rng?)` | Takes all owed cards, or one normal card, then ends turn. A pending skip forbids drawing. |
 | `passTurn(state)` | Accepts a pending skip only, clears it and advances clockwise without drawing. |
 | `nextRound(state, rng?)` | Valid only from `roundOver`; calls `startRound`. |
@@ -146,7 +149,7 @@ START_GAME leaves reducer state null; a caller can retry starting the game.
 | `isOpeningCard(card)` | Whether card can open under the current policy: rejects every Ace, 2, Jack, 7H, and legacy opening 8s. False for a missing card. |
 | `topCard(state)` | Last discard, or undefined if state/pile is absent or empty. |
 | `activeSuit(state)` | Suit demand, otherwise top-card suit, otherwise null. Does not encode penalty restrictions. |
-| `isLegalPlay(state, card)` | False for a missing card or top discard. Otherwise checks penalty, skip, wild cards, suit demand, then normal suit/rank matching in that order. Does not check card ownership or phase. |
+| `isLegalPlay(state, card)` | False for a missing card or top discard. 7H overrides all demands and pending effects. Then apply the Jack-on-penalty flag, draw/skip restrictions, normal Jack wildcard, suit demand, rank demand, and ordinary suit/rank matching. Demands restrict ordinary cards to the demanded suit or rank. Does not check ownership or phase. |
 | `getPlayableCards(state, playerIndex)` | Legal cards in hand order. Empty unless playing and this is the current non-eliminated seat with a hand. |
 
 The card-identity predicates expect a Card object. The engine does not attempt
@@ -167,7 +170,8 @@ to validate arbitrary corrupted saved games, cyclic objects, or invalid RNGs.
 `{ type: 'PLAY_CARD', cardId, chosenSuit? }`, `{ type: 'DRAW' }`, or
 `{ type: 'PASS' }`; never dispatches or mutates state.
 
-1. Get legal cards; keep 7H separate. Pending restrictions exclude Jack and 7H.
+1. Get legal cards; keep 7H separate. It remains legal during pending effects;
+   Jacks follow `jackPlayableOnPenalty` (false by default).
 2. With another legal card, counter pending draw/skip using the first card in
    hand order. Otherwise threaten a next active player holding at most three
    cards with the first playable 2, Ace of Spades or 8.
@@ -187,7 +191,7 @@ exports from `state/gameReducer.js`.
 | Action | Payload and transition |
 | --- | --- |
 | `START_GAME` | `{ type, players }`; calls createGame. Invalid starts preserve existing state and report the reason; before initialization they preserve null. |
-| `PLAY_CARD` | `{ type, cardId, chosenSuit? }`; forwards these fields. A non-null legacy rank demand reports `JACK_NEEDS_SUIT`. |
+| `PLAY_CARD` | `{ type, cardId, chosenSuit?, chosenRank? }`; forwards both optional demand fields to engine validation without dropping rank demands. |
 | `DRAW` | `{ type }`; calls drawCard, which ends the turn. |
 | `PASS` | `{ type }`; calls passTurn to accept a skip. |
 | `NEXT_ROUND` | `{ type }`; roundOver starts the next round; gameOver and playing are unchanged. Use RESTART explicitly for a fresh game. |
@@ -221,7 +225,8 @@ forwards PLAY_CARD/DRAW/PASS with an explicit expectedState. Returns a cleanup
 function, or undefined if no bot is eligible. Cleanup cancels the timer and
 marks the callback inactive. Each callback can fire only once. Stale actions
 are rejected by the reducer even before cleanup. Human elimination does not
-stop bot turns; Next Round remains a manual screen action.
+stop bot turns. Bot-only rounds automatically advance after three seconds while
+the table is focused and unpaused; leaving the table pauses this progression.
 
 ## Events and invalid reasons
 
@@ -231,7 +236,7 @@ round points and cumulative scores, not emitted as a separate intermediate event
 
 | Type | Complete fields |
 | --- | --- |
-| PLAY | `{ type: 'PLAY', playerId, card, chosenSuit: suit-or-null, skippedId: playerId-or-null }` |
+| PLAY | `{ type: 'PLAY', playerId, card, chosenSuit: suit-or-null, skippedId: playerId-or-null, chosenRank?: rank }`; chosenRank is included when a Jack calls a value. |
 | DRAW | `{ type: 'DRAW', playerId, card }` |
 | PENALTY_DRAW | `{ type: 'PENALTY_DRAW', playerId, count }`; actual number obtained. |
 | SKIP | `{ type: 'SKIP', playerId }`; player accepted skip. |
@@ -253,7 +258,7 @@ Otherwise it is null, including when the next player has a countering 8.
 | NO_OPENING_CARD | No allowed opener remains after dealing; no state is partially committed. |
 | CARD_NOT_IN_HAND | Missing/unowned card ID. |
 | ILLEGAL_CARD | Card violates the ordered legal-play rules. |
-| JACK_NEEDS_SUIT | Jack lacks a valid suit, or legacy rank demand was supplied. |
+| JACK_NEEDS_DEMAND | A Jack must supply exactly one valid chosenSuit or chosenRank; neither, both, and invalid values are rejected. |
 | SKIP_PENDING | Draw attempted while skip is pending. |
 | NOTHING_TO_PASS | PASS without pending skip. |
 | ROUND_NOT_OVER | Direct engine nextRound outside roundOver. |
@@ -267,13 +272,17 @@ malformed actions, then stale snapshots before executing its action branches.
 - Play clockwise with 2–6 players; deal seven to each active seat. First-round
   starter is seat 0 in a normal new game. Elimination removes seats from turns.
 - Reject opening 2s, Jacks, every Ace and 7H, placing them at the deck bottom.
-- Penalties come first: only a 2 answers pending twos; only an Ace answers an
-  Ace penalty; only an 8 counters a skip. Jack and 7H cannot bypass these.
-- On an ordinary turn, Jack and 7H are wild. Otherwise follow a suit demand or
-  match the discard by suit/rank. Jack demands a suit only. Other plays clear it;
-  drawing or accepting a skip does not clear an unanswered suit demand.
-- Each 2 adds two. Ace of Spades starts exactly five; any Ace passes exactly
-  five, never adding five. Other Aces have no independent attack effect.
+- The 7 of Hearts is always legal and immediately ends the round, including
+  during a pending draw or skip; outstanding penalty cards are not drawn first.
+- Otherwise only a 2 counters twos, only an Ace counters an Ace penalty, and
+  only an 8 counters a skip. Jack follows the existing penalty flag (default false).
+- On an ordinary turn, Jack is wild. It demands exactly one suit or rank.
+  A suit demand permits ordinary cards only of that suit; a rank demand permits
+  ordinary cards only of that rank. Jack and 7H retain their wildcard exceptions.
+  A new Jack replaces the demand; every other play clears both fields. Drawing
+  or accepting a skip preserves an unanswered demand.
+- Each 2 adds two. An Ace of Spades adds five; every counter-Ace adds another
+  five to the pending total. Other Aces have no independent attack effect.
 - An 8 offers the next active seat a counter if they have an 8, otherwise skips
   them immediately. Accepting costs the turn, not cards; Draw is forbidden.
 - Drawing takes a full penalty or one ordinary card and always ends the turn.
@@ -281,7 +290,7 @@ malformed actions, then stale snapshots before executing its action branches.
   as many as possible; ordinary DRAW_EMPTY still advances the turn.
 - A legal 7H immediately wins the round, even with cards left. Otherwise an
   empty hand wins. A final 2 applies the full accumulated draw before scoring;
-  a final Ace attack/counter applies five. No counter is allowed after going
+  a final Ace attack/counter applies the accumulated total. No counter is allowed after going
   out. A terminal 8 does not create another response turn.
 - Score every active player's remaining hand after mandatory draws. The round
   winner scores leftovers too, but cannot be eliminated that round. Protection
@@ -310,9 +319,9 @@ Unverified/reference limitations:
 4. **No available opener:** reference gives no recovery rule when all undealt
    cards are forbidden openers. Report INVALID/NO_OPENING_CARD and let the caller
    retry; no automatic redeal or forced forbidden opening is invented.
-5. **Frozen UI boundary:** existing DebugScreen rank buttons remain untouched.
-   They now report INVALID/JACK_NEEDS_SUIT; suit buttons remain functional.
-   Removing those buttons/display labels is a separate UI-owner change.
+5. **Jack picker:** the real game offers four suits and a horizontally scrollable
+   row of all 13 ranks. Each button submits only one demand field. The debug
+   screen's suit and rank actions now use the same reducer passthrough.
 
 Manual phone validation is still needed for rapid input, bot timers during
 Restart/Next Round/unmount, eliminated-human spectator flow and Jack suit buttons.
@@ -330,13 +339,15 @@ Normal UI interactions and bot scheduling still use the production action path.
 Production exports omit the observer even with the flag set.
 
 
-### Phase 3 reference audit (30 November 2026)
+### Reference-rule alignment (updated 1 December 2026)
 
 Sources: https://502-game.vercel.app/, https://502-game.vercel.app/rules,
-and https://502-game.vercel.app/faq. The core effects agree with the contract:
-2 penalties accumulate; Ace penalties stay at five; 8s counter skips; Jacks
-choose suits; legal 7H ends the round. Pending penalties take precedence over
-wild cards. Terminal penalties are drawn before scoring.
+and https://502-game.vercel.app/faq. The current requested rules explicitly
+support suit OR value demands from Jacks, stacking Ace penalties in increments
+of five, and 7H ending the round through any pending draw/skip. Earlier fixed-five,
+suit-only and penalty-before-7H interpretations are superseded. Terminal attacks
+still settle before scoring under the unchanged going-out flag; 7H instead
+ends the round immediately and clears the outstanding effects.
 
 Unresolved, unchanged interpretations:
 - The opening rejection list omits 8 while requiring a neutral opener.
