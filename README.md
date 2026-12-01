@@ -68,6 +68,26 @@ The draw pile is replenished from discards except the top card when needed.
 See [docs/CONTRACT.md](docs/CONTRACT.md) for state, actions, events, and exact
 rule interpretations, including unresolved reference ambiguities.
 
+### Configurable rule flags
+
+The flags in `src/logic/constants.js` are engine configuration, not in-app
+settings. The defaults retain the established rules:
+
+| Flag | Default | Alternative behavior |
+| --- | --- | --- |
+| `goingOutAppliesPenalty` | `true` | `false` ends the round without applying a final-card attack. With `true`, final twos and Aces settle their draw penalty before scoring, and a final eight records the skipped player. |
+| `jackPlayableOnPenalty` | `false` | `true` permits a Jack during a pending draw penalty or skip and clears that effect; a suit choice is still required. |
+| `eightCancelPassesSkipOn` | `true` | `false` makes an eight used to counter a skip cancel it without passing a new skip onward. An ordinary eight still starts a skip. |
+| `drawRequiresNoPlayable` | `false` | `true` rejects drawing with `HAS_PLAYABLE` when the player has a legal card. |
+| `allCrossedTieBreak` | `'roundEnder'` | `'firstSeat'` selects the first seat among tied lowest scores when every active player has crossed 502. Without such a tie, round-ender protection remains. |
+
+`goingOutAppliesPenalty` deliberately defaults to `true`: the existing game
+already applied final-card draw penalties. Default round-ender protection also
+remains in force when the ender has a higher score than another player.
+Tests cover both values of each flag and interacting effects. Browser and full
+bot-game acceptance cover the default configuration; alternate rule combinations
+need separate UI/bot acceptance testing before use.
+
 ## Screens and controls
 
 | Route | Source | Purpose |
@@ -275,8 +295,9 @@ npm run typecheck
 npm run lint
 ```
 
-The current suite has **83 passing tests**: 35 engine, 10 bot, 27 state/reducer,
-and 11 history-record tests. It includes **500 seeded full bot games** across
+The current suite has **104 passing tests**: 46 engine, 10 bot, 27 state/reducer,
+11 history-record, 4 Firebase-configuration, 3 native-overlay, and 3 spectator
+scheduler tests. It includes **500 seeded full bot games** across
 2–6 players, with a 20,000-move limit per game. Checks include legal actions,
 card conservation, independent scoring, penalties, starters and one survivor.
 Failures include the seed.
@@ -287,11 +308,11 @@ Focused reducer/dispatch/scheduler integration checks:
 node --test --test-name-pattern="^integration:" tests/state.test.js
 ```
 
-Where Node worker processes are blocked, run all four files without process
+Where Node worker processes are blocked, run the same suite without process
 isolation:
 
 ```sh
-node --test --test-isolation=none tests/engine.test.js tests/bot.test.js tests/state.test.js tests/history.test.js
+node --test --test-isolation=none tests/engine.test.js tests/bot.test.js tests/state.test.js tests/history.test.js tests/firebase-config.test.js tests/native-overlay.test.js tests/spectator.test.js
 ```
 
 The suite uses simulated commits and timers, not mounted React/native lifecycles.
@@ -333,7 +354,29 @@ for the original audits. Generated reports/screenshots are ignored and are not
 included in a fresh clone. Browser tests are not native phone tests, and an Expo
 JavaScript/Hermes export is not an Android APK or iOS IPA build.
 
-### Final verification — 1 December 2026
+### Latest integration verification — 1 December 2026
+
+- `npm run test:logic`: 104 passed, including both settings of every rule flag
+  and 500 seeded bot-game simulations. Typecheck passed; lint reported no errors
+  and 43 existing warnings.
+- Focused browser checks verified a real seeded four-round game through Results,
+  Game Over and replay, plus completion controls at two phone sizes. Six
+  spectator/champion checks verified automatic bot-only rounds, pause/resume,
+  final standings, save-failure reporting, and navigation to History.
+- The native overlay regression reproduces the missing positioning caused by
+  `StyleSheet.absoluteFillObject` in React Native 0.88 and passes with the
+  supported `StyleSheet.absoluteFill`. React Native Web retaining the old
+  property explains why browser tests alone did not catch the Android issue.
+- Firebase configuration uses the six `EXPO_PUBLIC_FIREBASE_*` values from a
+  Git-ignored `.env`; the repository contains `.env.example` placeholders only.
+  Live Firestore save/retrieval and final physical-phone acceptance remain
+  unverified. A failed save is reported rather than presented as persisted data.
+
+The complete browser/export audit below predates these fixes and rule flags;
+it is a historical result, not a claim that the entire updated browser suite
+has been rerun.
+
+### Earlier submission verification — 1 December 2026
 
 | Check | Result |
 | --- | --- |
