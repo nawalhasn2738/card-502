@@ -1,3 +1,12 @@
+Group members:
+
+Nawal Hassan 22i-2428
+Fizza Ali 22i-8787
+
+Section: B
+
+
+
 # 502 Card Game
 
 A single-device Expo / React Native card game: one human plays against 1–5 bots.
